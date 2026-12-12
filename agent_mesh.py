@@ -1,4 +1,5 @@
 import asyncio
+import logging
 import os
 from collections.abc import Awaitable, Callable
 from contextlib import aclosing
@@ -22,6 +23,7 @@ from pydantic import (
 )
 
 router = APIRouter()
+logger = logging.getLogger("mywebsite_api.agent_mesh")
 ServiceName = Annotated[
     str,
     StringConstraints(max_length=128, pattern=r"^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+$"),
@@ -57,6 +59,10 @@ def service_handler[Input: BaseModel](
         try:
             request = schema.model_validate(payload)
         except ValidationError as exc:
+            logger.warning(
+                "Service input validation failed",
+                extra={"error_type": type(exc).__name__, "error_count": exc.error_count()},
+            )
             errors = [
                 {**error, "loc": ("body", "input", *error["loc"])}
                 for error in exc.errors(include_context=False)
@@ -80,6 +86,7 @@ async def run_agent(agent: Agent | RemoteA2aAgent, query: str) -> str:
         async with aclosing(events):
             async for event in events:
                 if event.error_code or event.error_message:
+                    logger.error("Agent reported a failure", extra={"agent": agent.name})
                     raise HTTPException(502, "The agent could not complete the query")
                 if not event.partial and event.content and event.content.role == "model":
                     answer_parts.extend(
@@ -89,6 +96,7 @@ async def run_agent(agent: Agent | RemoteA2aAgent, query: str) -> str:
                     )
         answer = "\n".join(answer_parts).strip()
         if not answer:
+            logger.error("Agent returned no text", extra={"agent": agent.name})
             raise HTTPException(502, "The agent returned no text answer")
         return answer
 
@@ -96,6 +104,7 @@ async def run_agent(agent: Agent | RemoteA2aAgent, query: str) -> str:
 async def answer_question(request: TextQuery) -> TextAnswer:
     key = os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY")
     if not key:
+        logger.error("Gemini API key is not configured")
         raise HTTPException(503, "The Gemini API key is not configured")
     try:
         with Client(api_key=key, vertexai=False) as client:
@@ -107,6 +116,10 @@ async def answer_question(request: TextQuery) -> TextAnswer:
                 )
                 return TextAnswer(answer=await run_agent(agent, request.query))
     except APIError as exc:
+        logger.error(
+            "Gemini API request failed",
+            extra={"error_type": type(exc).__name__, "upstream_status": exc.code},
+        )
         if exc.code == 429:
             raise HTTPException(429, "Gemini quota or rate limit reached") from None
         raise HTTPException(502, "Gemini could not complete the query") from None
@@ -128,7 +141,11 @@ async def invoke_service(request: Invocation) -> InvocationResult:
     """Dispatch an invocation to the registered implementation of a service."""
     try:
         cards = agent_cards.validate_json(os.getenv("AGENT_MESH_CARDS", "{}"))
-    except ValidationError:
+    except ValidationError as exc:
+        logger.error(
+            "A2A service registry is misconfigured",
+            extra={"error_type": type(exc).__name__, "error_count": exc.error_count()},
+        )
         raise HTTPException(503, "The A2A service registry is misconfigured") from None
 
     if request.service in cards:
@@ -141,6 +158,11 @@ async def invoke_service(request: Invocation) -> InvocationResult:
     try:
         async with asyncio.timeout(30):
             output = await handler(request.input)
-    except TimeoutError:
+    except TimeoutError as exc:
+        logger.error(
+            "Service invocation timed out",
+            extra={"service": request.service, "error_type": type(exc).__name__},
+        )
         raise HTTPException(504, "The service did not respond in time") from None
+    logger.info("Service invocation completed", extra={"service": request.service})
     return InvocationResult(service=request.service, output=output.model_dump(mode="json"))

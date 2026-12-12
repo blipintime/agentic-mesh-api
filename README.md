@@ -71,6 +71,39 @@ curl -sS http://127.0.0.1:8000/api/invoke \
   -d '{"service":"reference.lookup","input":{"query":"What color is the sky?"}}'
 ```
 
+## Application logging
+
+Application modules use Python's standard logging API. Use a logger under the
+`mywebsite_api` namespace so its records use the shared configuration.
+
+```python
+import logging
+
+logger = logging.getLogger(f"mywebsite_api.{__name__}")
+logger.info("Service invocation completed", extra={"service": "qa.answer"})
+```
+
+`LOG_LEVEL` defaults to `INFO`. Set it to `DEBUG` to include debug records.
+Pass searchable metadata through `extra`. The application's handled error logs
+include diagnostic fields such as exception type and upstream status without
+including query text, API keys, or raw upstream response bodies.
+
+### Railway
+
+Leave `LOG_FILE` unset. The application writes one JSON record per line to
+standard output with `message` and `level` fields. In Railway Observability,
+filter with expressions such as `logs{level=error}` or
+`logs{@service="qa.answer"}`. [Railway structured logs](https://docs.railway.com/observability/logs#structured-logs)
+
+### Namecheap and other file-based deployments
+
+Set `LOG_FILE` to a writable path outside the public web root, for example
+`/home/youruser/logs/mywebsite-api.jsonl`. On Namecheap, add it under
+**Setup Python App** environment variables and restart the app. The application
+appends the same JSON records to that file. Use your host's log rotation or
+archive policy to manage disk usage. On Linux the handler reopens the path
+after an external rotation.
+
 ## Run tests
 
 ```bash

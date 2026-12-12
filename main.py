@@ -4,7 +4,9 @@ from fastapi import FastAPI
 from pydantic import BaseModel
 
 from agent_mesh import router as agent_router
+from app_logging import configure_logging
 
+configure_logging()
 app = FastAPI(title="MyWebsite API", version="0.1.0")
 app.include_router(agent_router)
 
