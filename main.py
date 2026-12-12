@@ -3,7 +3,10 @@ import platform
 from fastapi import FastAPI
 from pydantic import BaseModel
 
+from agent_mesh import router as agent_router
+
 app = FastAPI(title="MyWebsite API", version="0.1.0")
+app.include_router(agent_router)
 
 
 class DemoItem(BaseModel):

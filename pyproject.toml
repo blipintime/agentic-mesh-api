@@ -7,6 +7,7 @@ requires-python = ">=3.13"
 dependencies = [
     "a2wsgi>=1.10.0",
     "fastapi>=0.115.0",
+    "google-adk[a2a]>=2.16,<3",
     "uvicorn[standard]>=0.32.0",
 ]
 
@@ -17,7 +18,7 @@ dev = [
 ]
 
 [tool.setuptools]
-py-modules = ["main", "passenger_wsgi"]
+py-modules = ["main", "agent_mesh", "passenger_wsgi"]
 
 [tool.pytest.ini_options]
 pythonpath = ["."]

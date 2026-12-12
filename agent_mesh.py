@@ -1,0 +1,146 @@
+import asyncio
+import os
+from collections.abc import Awaitable, Callable
+from contextlib import aclosing
+from functools import partial
+from typing import Annotated, Any
+
+from fastapi import APIRouter, HTTPException
+from fastapi.exceptions import RequestValidationError
+from google.adk.agents import Agent
+from google.adk.agents.remote_a2a_agent import RemoteA2aAgent
+from google.adk.models.google_llm import Gemini
+from google.adk.runners import InMemoryRunner
+from google.genai import Client, types
+from google.genai.errors import APIError
+from pydantic import (
+    BaseModel,
+    HttpUrl,
+    StringConstraints,
+    TypeAdapter,
+    ValidationError,
+)
+
+router = APIRouter()
+ServiceName = Annotated[
+    str,
+    StringConstraints(max_length=128, pattern=r"^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+$"),
+]
+agent_cards = TypeAdapter(dict[ServiceName, HttpUrl])
+type ServiceHandler = Callable[[dict[str, Any]], Awaitable[BaseModel]]
+
+
+class TextQuery(BaseModel):
+    query: Annotated[
+        str, StringConstraints(strip_whitespace=True, min_length=1, max_length=4000)
+    ]
+
+
+class TextAnswer(BaseModel):
+    answer: str
+
+
+class Invocation(BaseModel):
+    service: ServiceName
+    input: dict[str, Any]
+
+
+class InvocationResult(BaseModel):
+    service: ServiceName
+    output: dict[str, Any]
+
+
+def service_handler[Input: BaseModel](
+    schema: type[Input], handler: Callable[[Input], Awaitable[BaseModel]]
+) -> ServiceHandler:
+    async def invoke(payload: dict[str, Any]) -> BaseModel:
+        try:
+            request = schema.model_validate(payload)
+        except ValidationError as exc:
+            errors = [
+                {**error, "loc": ("body", "input", *error["loc"])}
+                for error in exc.errors(include_context=False)
+            ]
+            raise RequestValidationError(errors) from exc
+        return await handler(request)
+
+    return invoke
+
+
+async def run_agent(agent: Agent | RemoteA2aAgent, query: str) -> str:
+    async with InMemoryRunner(agent=agent, app_name="agent_mesh") as runner:
+        session = await runner.session_service.create_session(
+            app_name=runner.app_name, user_id="api"
+        )
+        message = types.Content(role="user", parts=[types.Part(text=query)])
+        events = runner.run_async(
+            user_id=session.user_id, session_id=session.id, new_message=message
+        )
+        answer_parts = []
+        async with aclosing(events):
+            async for event in events:
+                if event.error_code or event.error_message:
+                    raise HTTPException(502, "The agent could not complete the query")
+                if not event.partial and event.content and event.content.role == "model":
+                    answer_parts.extend(
+                        part.text
+                        for part in event.content.parts or []
+                        if part.text and not part.thought
+                    )
+        answer = "\n".join(answer_parts).strip()
+        if not answer:
+            raise HTTPException(502, "The agent returned no text answer")
+        return answer
+
+
+async def answer_question(request: TextQuery) -> TextAnswer:
+    key = os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY")
+    if not key:
+        raise HTTPException(503, "The Gemini API key is not configured")
+    try:
+        with Client(api_key=key, vertexai=False) as client:
+            async with client.aio:
+                agent = Agent(
+                    name="qa",
+                    model=Gemini(model="gemini-3.5-flash-lite", client=client),
+                    instruction="Answer basic questions accurately and concisely.",
+                )
+                return TextAnswer(answer=await run_agent(agent, request.query))
+    except APIError as exc:
+        if exc.code == 429:
+            raise HTTPException(429, "Gemini quota or rate limit reached") from None
+        raise HTTPException(502, "Gemini could not complete the query") from None
+
+
+async def call_peer(request: TextQuery, *, card: HttpUrl) -> TextAnswer:
+    agent = RemoteA2aAgent(name="remote_service", agent_card=str(card))
+    try:
+        return TextAnswer(answer=await run_agent(agent, request.query))
+    finally:
+        await agent.cleanup()
+
+
+local_services = {"qa.answer": service_handler(TextQuery, answer_question)}
+
+
+@router.post("/api/invoke")
+async def invoke_service(request: Invocation) -> InvocationResult:
+    """Dispatch an invocation to the registered implementation of a service."""
+    try:
+        cards = agent_cards.validate_json(os.getenv("AGENT_MESH_CARDS", "{}"))
+    except ValidationError:
+        raise HTTPException(503, "The A2A service registry is misconfigured") from None
+
+    if request.service in cards:
+        handler = service_handler(TextQuery, partial(call_peer, card=cards[request.service]))
+    else:
+        handler = local_services.get(request.service)
+    if handler is None:
+        raise HTTPException(404, "Unknown service")
+
+    try:
+        async with asyncio.timeout(30):
+            output = await handler(request.input)
+    except TimeoutError:
+        raise HTTPException(504, "The service did not respond in time") from None
+    return InvocationResult(service=request.service, output=output.model_dump(mode="json"))
