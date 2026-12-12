@@ -4,6 +4,7 @@ import os
 from collections.abc import Awaitable, Callable
 from contextlib import aclosing
 from functools import partial
+from time import perf_counter
 from typing import Annotated, Any
 
 from fastapi import APIRouter, HTTPException
@@ -102,11 +103,12 @@ async def run_agent(agent: Agent | RemoteA2aAgent, query: str) -> str:
 
 
 async def answer_question(request: TextQuery) -> TextAnswer:
-    key = os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY")
-    if not key:
-        logger.error("Gemini API key is not configured")
-        raise HTTPException(503, "The Gemini API key is not configured")
+    started_at = perf_counter()
     try:
+        key = os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY")
+        if not key:
+            logger.error("Gemini API key is not configured")
+            raise HTTPException(503, "The Gemini API key is not configured")
         with Client(api_key=key, vertexai=False) as client:
             async with client.aio:
                 agent = Agent(
@@ -123,6 +125,11 @@ async def answer_question(request: TextQuery) -> TextAnswer:
         if exc.code == 429:
             raise HTTPException(429, "Gemini quota or rate limit reached") from None
         raise HTTPException(502, "Gemini could not complete the query") from None
+    finally:
+        logger.debug(
+            "answer_question execution time",
+            extra={"duration_ms": (perf_counter() - started_at) * 1000},
+        )
 
 
 async def call_peer(request: TextQuery, *, card: HttpUrl) -> TextAnswer:
