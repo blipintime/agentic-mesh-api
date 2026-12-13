@@ -23,6 +23,13 @@ from pydantic import (
     ValidationError,
 )
 
+from guardrails import (
+    BLOCKED_FINISH_REASONS,
+    DEFAULT_SAFETY_SETTINGS,
+    UnsafeOutputError,
+    ensure_safe_output,
+)
+
 router = APIRouter()
 logger = logging.getLogger("mywebsite_api.agent_mesh")
 ServiceName = Annotated[
@@ -89,6 +96,17 @@ async def run_agent(agent: Agent | RemoteA2aAgent, query: str) -> str:
                 if event.error_code or event.error_message:
                     logger.error("Agent reported a failure", extra={"agent": agent.name})
                     raise HTTPException(502, "The agent could not complete the query")
+                if event.finish_reason in BLOCKED_FINISH_REASONS:
+                    logger.warning(
+                        "Agent response blocked by upstream safety filter",
+                        extra={
+                            "agent": agent.name,
+                            "finish_reason": str(event.finish_reason),
+                        },
+                    )
+                    raise HTTPException(
+                        502, "The agent response was blocked by safety guardrails"
+                    )
                 if not event.partial and event.content and event.content.role == "model":
                     answer_parts.extend(
                         part.text
@@ -99,7 +117,20 @@ async def run_agent(agent: Agent | RemoteA2aAgent, query: str) -> str:
         if not answer:
             logger.error("Agent returned no text", extra={"agent": agent.name})
             raise HTTPException(502, "The agent returned no text answer")
-        return answer
+        try:
+            return ensure_safe_output(answer)
+        except UnsafeOutputError as exc:
+            logger.warning(
+                "Agent response blocked by output guardrail",
+                extra={
+                    "agent": agent.name,
+                    "category": str(exc.category),
+                    "rule": exc.rule,
+                },
+            )
+            raise HTTPException(
+                502, "The agent response was blocked by safety guardrails"
+            ) from None
 
 
 async def answer_question(request: TextQuery) -> TextAnswer:
@@ -115,6 +146,9 @@ async def answer_question(request: TextQuery) -> TextAnswer:
                     name="qa",
                     model=Gemini(model="gemini-3.5-flash-lite", client=client),
                     instruction="Answer basic questions accurately and concisely.",
+                    generate_content_config=types.GenerateContentConfig(
+                        safety_settings=DEFAULT_SAFETY_SETTINGS
+                    ),
                 )
                 return TextAnswer(answer=await run_agent(agent, request.query))
     except APIError as exc:

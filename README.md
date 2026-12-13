@@ -71,6 +71,14 @@ curl -sS http://127.0.0.1:8000/api/invoke \
   -d '{"service":"reference.lookup","input":{"query":"What color is the sky?"}}'
 ```
 
+With AGENT_MESH_CARDS unset and GEMINI_API_KEY set on the deployed app, call the built-in qa.answer service:
+
+```bash
+curl -sS https://your-api.example.com/api/invoke \
+  -H 'Content-Type: application/json' \
+  -d '{"service":"qa.answer","input":{"query":"What color is the sky?"}}'
+```
+
 ## Application logging
 
 Application modules use Python's standard logging API. Use a logger under the

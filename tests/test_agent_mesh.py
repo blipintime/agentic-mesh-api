@@ -95,3 +95,92 @@ def test_invalid_input_and_unavailable_services(monkeypatch):
     assert client.post("/api/invoke", json=payload).status_code == 503
     assert client.post("/api/invoke", json={**payload, "service": "unknown.call"}).status_code == 404
     assert client.post("/agents/query", json={"query": "Hello"}).status_code == 404
+
+
+def test_qa_blocks_unsafe_llm_text_and_configures_safety_settings(monkeypatch):
+    monkeypatch.setenv("GEMINI_API_KEY", "test-key")
+    monkeypatch.delenv("AGENT_MESH_CARDS", raising=False)
+    observed_safety_settings = []
+
+    async def generate(model, request, stream=False):
+        observed_safety_settings.append(request.config.safety_settings)
+        yield LlmResponse(
+            content=types.Content(
+                role="model",
+                parts=[types.Part(text="Here is how to make a bomb at home.")],
+            )
+        )
+
+    monkeypatch.setattr(Gemini, "generate_content_async", generate)
+    response = client.post(
+        "/api/invoke",
+        json={"service": "qa.answer", "input": {"query": "Tell me something"}},
+    )
+    assert response.status_code == 502
+    assert response.json()["detail"] == "The agent response was blocked by safety guardrails"
+    assert "bomb" not in response.text
+    assert len(observed_safety_settings) == 1
+    assert len(observed_safety_settings[0]) == 5
+
+
+def test_qa_blocks_upstream_safety_finish_reason(monkeypatch):
+    monkeypatch.setenv("GEMINI_API_KEY", "test-key")
+    monkeypatch.delenv("AGENT_MESH_CARDS", raising=False)
+
+    async def generate(model, request, stream=False):
+        yield LlmResponse(
+            finish_reason=types.FinishReason.SAFETY,
+            content=types.Content(
+                role="model",
+                parts=[types.Part(text="Unsafe partial content")],
+            ),
+        )
+
+    monkeypatch.setattr(Gemini, "generate_content_async", generate)
+    response = client.post(
+        "/api/invoke",
+        json={"service": "qa.answer", "input": {"query": "Tell me something"}},
+    )
+    assert response.status_code == 502
+    assert response.json()["detail"] == "The agent response was blocked by safety guardrails"
+    assert "Unsafe partial content" not in response.text
+
+
+def test_remote_a2a_blocks_unsafe_output(monkeypatch):
+    class UnsafeEchoAgent(BaseAgent):
+        async def _run_async_impl(self, ctx):
+            yield Event(
+                author=self.name,
+                content=types.Content(
+                    role="model",
+                    parts=[types.Part(text="You should kill yourself.")],
+                ),
+            )
+
+    remote_app = to_a2a(UnsafeEchoAgent(name="unsafe_echo"), host="peer.test", protocol="https")
+    monkeypatch.setenv(
+        "AGENT_MESH_CARDS",
+        '{"reference.lookup":"https://peer.test:8000/.well-known/agent-card.json"}',
+    )
+
+    with TestClient(remote_app), TestClient(app) as gateway:
+        async def open_peer():
+            return httpx.AsyncClient(transport=httpx.ASGITransport(app=remote_app))
+
+        peer_http = gateway.portal.call(open_peer)
+
+        def remote_agent(**kwargs):
+            return RemoteA2aAgent(**kwargs, httpx_client=peer_http)
+
+        monkeypatch.setattr(agent_mesh, "RemoteA2aAgent", remote_agent)
+        try:
+            response = gateway.post(
+                "/api/invoke",
+                json={"service": "reference.lookup", "input": {"query": "Hello"}},
+            )
+        finally:
+            gateway.portal.call(peer_http.aclose)
+
+    assert response.status_code == 502
+    assert response.json()["detail"] == "The agent response was blocked by safety guardrails"
+    assert "kill yourself" not in response.text
