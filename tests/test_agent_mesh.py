@@ -1,3 +1,4 @@
+import asyncio
 import sys
 from types import SimpleNamespace
 
@@ -224,6 +225,9 @@ def test_langchain_service_uses_local_model(monkeypatch, client, answer, finish_
         '{"qa.answer.langchain":"https://peer.test/.well-known/agent-card.json"}',
     )
 
+    first_started = asyncio.Event()
+    second_started = asyncio.Event()
+
     class ChatModel:
         def __init__(self, **kwargs):
             assert kwargs["model"] == "gemini-3.5-flash-lite"
@@ -232,18 +236,27 @@ def test_langchain_service_uses_local_model(monkeypatch, client, answer, finish_
             assert len(kwargs["safety_settings"]) == 5
 
         async def ainvoke(self, messages):
-            assert messages[-1] == ("human", "What color is the sky?")
-            return SimpleNamespace(text=answer, response_metadata={"finish_reason": finish_reason})
+            if messages[-1] == ("human", "What color is the sky?"):
+                first_started.set()
+                await asyncio.wait_for(second_started.wait(), timeout=1)
+                return SimpleNamespace(text=answer, response_metadata={"finish_reason": finish_reason})
+            assert messages[-1] == ("human", "What color are leaves?")
+            second_started.set()
+            await asyncio.wait_for(first_started.wait(), timeout=1)
+            return SimpleNamespace(text="Green.", response_metadata={"finish_reason": "STOP"})
 
     monkeypatch.setitem(
         sys.modules, "langchain_google_genai", SimpleNamespace(ChatGoogleGenerativeAI=ChatModel)
     )
     response = client.post(
         "/api/invoke",
-        json={"service": "qa.answer.langchain", "input": {"query": " What color is the sky? "}},
+        json={
+            "service": "qa.answer.langchain",
+            "input": {"query": " What color is the sky? ", "other_query": " What color are leaves? "},
+        },
     )
     assert response.status_code == status
     if status == 200:
         assert response.json() == {
-            "service": "qa.answer.langchain", "output": {"answer": "Blue."}
+            "service": "qa.answer.langchain", "output": {"answers": ["Blue.", "Green."]}
         }

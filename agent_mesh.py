@@ -41,10 +41,21 @@ agent_cards = TypeAdapter(dict[ServiceName, HttpUrl])
 type ServiceHandler = Callable[[dict[str, Any]], Awaitable[BaseModel]]
 
 
+Question = Annotated[
+    str, StringConstraints(strip_whitespace=True, min_length=1, max_length=4000)
+]
+
+
 class TextQuery(BaseModel):
-    query: Annotated[
-        str, StringConstraints(strip_whitespace=True, min_length=1, max_length=4000)
-    ]
+    query: Question
+
+
+class ParallelQueries(TextQuery):
+    other_query: Question
+
+
+class ParallelAnswers(BaseModel):
+    answers: tuple[str, str]
 
 
 class TextAnswer(BaseModel):
@@ -167,7 +178,7 @@ async def answer_question(request: TextQuery) -> TextAnswer:
         )
 
 
-async def answer_question_langchain(request: TextQuery) -> TextAnswer:
+async def answer_question_langchain(query: str) -> str:
     key = os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY")
     if not key:
         logger.error("Gemini API key is not configured")
@@ -190,7 +201,7 @@ async def answer_question_langchain(request: TextQuery) -> TextAnswer:
         )
         message = await model.ainvoke([
             ("system", "Answer basic questions accurately and concisely."),
-            ("human", request.query),
+            ("human", query),
         ])
     except TimeoutError:
         raise
@@ -208,13 +219,26 @@ async def answer_question_langchain(request: TextQuery) -> TextAnswer:
         logger.error("LangChain returned no text")
         raise HTTPException(502, "The agent returned no text answer")
     try:
-        return TextAnswer(answer=ensure_safe_output(answer))
+        return ensure_safe_output(answer)
     except UnsafeOutputError as exc:
         logger.warning(
             "LangChain response blocked by output guardrail",
             extra={"category": str(exc.category), "rule": exc.rule},
         )
         raise HTTPException(502, "The agent response was blocked by safety guardrails") from None
+
+
+async def answer_parallel_questions(request: ParallelQueries) -> ParallelAnswers:
+    first, second = await asyncio.gather(
+        answer_question_langchain(request.query),
+        answer_question_langchain(request.other_query),
+        return_exceptions=True,
+    )
+    if isinstance(first, BaseException):
+        raise first
+    if isinstance(second, BaseException):
+        raise second
+    return ParallelAnswers(answers=(first, second))
 
 
 async def call_peer(request: TextQuery, *, card: HttpUrl) -> TextAnswer:
@@ -226,7 +250,7 @@ async def call_peer(request: TextQuery, *, card: HttpUrl) -> TextAnswer:
 
 
 local_services = {"qa.answer": service_handler(TextQuery, answer_question)}
-langchain_service = service_handler(TextQuery, answer_question_langchain)
+langchain_service = service_handler(ParallelQueries, answer_parallel_questions)
 
 
 @router.post("/api/invoke", dependencies=[Depends(require_login)])

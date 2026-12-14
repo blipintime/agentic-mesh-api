@@ -84,8 +84,10 @@ A typical response is:
 
 ### Query Gemini through LangChain
 
-Send the same input to `qa.answer.langchain` to use LangChain with Gemini
-3.5 Flash-Lite. This service runs locally and accepts `GEMINI_API_KEY` or
+Send `input.query` and `input.other_query` to `qa.answer.langchain`. Two
+LangChain model calls run in parallel using Gemini 3.5 Flash-Lite. The response
+contains both answers in input order in `output.answers`. This service runs
+locally and accepts `GEMINI_API_KEY` or
 `GOOGLE_API_KEY`. Reinstall the API package after upgrading to pick up
 `langchain-google-genai`.
 
