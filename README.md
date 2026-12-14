@@ -82,6 +82,13 @@ A typical response is:
 {"service":"qa.answer","output":{"answer":"The sky usually appears blue on a clear day."}}
 ```
 
+### Query Gemini through LangChain
+
+Send the same input to `qa.answer.langchain` to use LangChain with Gemini
+3.5 Flash-Lite. This service runs locally and accepts `GEMINI_API_KEY` or
+`GOOGLE_API_KEY`. Reinstall the API package after upgrading to pick up
+`langchain-google-genai`.
+
 ### Connect a federated agent
 
 Set `AGENT_MESH_CARDS` in the gateway environment to a JSON object mapping

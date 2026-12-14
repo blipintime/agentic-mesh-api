@@ -167,6 +167,56 @@ async def answer_question(request: TextQuery) -> TextAnswer:
         )
 
 
+async def answer_question_langchain(request: TextQuery) -> TextAnswer:
+    key = os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY")
+    if not key:
+        logger.error("Gemini API key is not configured")
+        raise HTTPException(503, "The Gemini API key is not configured")
+
+    try:
+        from langchain_google_genai import ChatGoogleGenerativeAI
+    except ImportError:
+        logger.error("LangChain Gemini integration could not be imported")
+        raise HTTPException(503, "The LangChain service is unavailable") from None
+
+    try:
+        model = ChatGoogleGenerativeAI(
+            model="gemini-3.5-flash-lite",
+            api_key=key,
+            vertexai=False,
+            safety_settings={
+                setting.category: setting.threshold for setting in DEFAULT_SAFETY_SETTINGS
+            },
+        )
+        message = await model.ainvoke([
+            ("system", "Answer basic questions accurately and concisely."),
+            ("human", request.query),
+        ])
+    except TimeoutError:
+        raise
+    except Exception as exc:
+        logger.error(
+            "LangChain Gemini request failed", extra={"error_type": type(exc).__name__}
+        )
+        raise HTTPException(502, "Gemini could not complete the query") from None
+
+    if message.response_metadata.get("finish_reason") in BLOCKED_FINISH_REASONS:
+        logger.warning("LangChain response blocked by upstream safety filter")
+        raise HTTPException(502, "The agent response was blocked by safety guardrails")
+    answer = message.text.strip()
+    if not answer:
+        logger.error("LangChain returned no text")
+        raise HTTPException(502, "The agent returned no text answer")
+    try:
+        return TextAnswer(answer=ensure_safe_output(answer))
+    except UnsafeOutputError as exc:
+        logger.warning(
+            "LangChain response blocked by output guardrail",
+            extra={"category": str(exc.category), "rule": exc.rule},
+        )
+        raise HTTPException(502, "The agent response was blocked by safety guardrails") from None
+
+
 async def call_peer(request: TextQuery, *, card: HttpUrl) -> TextAnswer:
     agent = RemoteA2aAgent(name="remote_service", agent_card=str(card))
     try:
@@ -176,24 +226,28 @@ async def call_peer(request: TextQuery, *, card: HttpUrl) -> TextAnswer:
 
 
 local_services = {"qa.answer": service_handler(TextQuery, answer_question)}
+langchain_service = service_handler(TextQuery, answer_question_langchain)
 
 
 @router.post("/api/invoke", dependencies=[Depends(require_login)])
 async def invoke_service(request: Invocation) -> InvocationResult:
     """Dispatch an invocation to the registered implementation of a service."""
-    try:
-        cards = agent_cards.validate_json(os.getenv("AGENT_MESH_CARDS", "{}"))
-    except ValidationError as exc:
-        logger.error(
-            "A2A service registry is misconfigured",
-            extra={"error_type": type(exc).__name__, "error_count": exc.error_count()},
-        )
-        raise HTTPException(503, "The A2A service registry is misconfigured") from None
-
-    if request.service in cards:
-        handler = service_handler(TextQuery, partial(call_peer, card=cards[request.service]))
+    if request.service == "qa.answer.langchain":
+        handler = langchain_service
     else:
-        handler = local_services.get(request.service)
+        try:
+            cards = agent_cards.validate_json(os.getenv("AGENT_MESH_CARDS", "{}"))
+        except ValidationError as exc:
+            logger.error(
+                "A2A service registry is misconfigured",
+                extra={"error_type": type(exc).__name__, "error_count": exc.error_count()},
+            )
+            raise HTTPException(503, "The A2A service registry is misconfigured") from None
+
+        if request.service in cards:
+            handler = service_handler(TextQuery, partial(call_peer, card=cards[request.service]))
+        else:
+            handler = local_services.get(request.service)
     if handler is None:
         raise HTTPException(404, "Unknown service")
 

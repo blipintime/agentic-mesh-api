@@ -1,3 +1,6 @@
+import sys
+from types import SimpleNamespace
+
 import httpx
 import pytest
 from fastapi.testclient import TestClient
@@ -208,3 +211,39 @@ def test_remote_a2a_blocks_unsafe_output(monkeypatch):
     assert response.status_code == 502
     assert response.json()["detail"] == "The agent response was blocked by safety guardrails"
     assert "kill yourself" not in response.text
+
+
+@pytest.mark.parametrize(
+    ("answer", "finish_reason", "status"),
+    [("Blue.", "STOP", 200), ("Blue.", "SAFETY", 502), ("", "STOP", 502)],
+)
+def test_langchain_service_uses_local_model(monkeypatch, client, answer, finish_reason, status):
+    monkeypatch.setenv("GEMINI_API_KEY", "test-key")
+    monkeypatch.setenv(
+        "AGENT_MESH_CARDS",
+        '{"qa.answer.langchain":"https://peer.test/.well-known/agent-card.json"}',
+    )
+
+    class ChatModel:
+        def __init__(self, **kwargs):
+            assert kwargs["model"] == "gemini-3.5-flash-lite"
+            assert kwargs["api_key"] == "test-key"
+            assert kwargs["vertexai"] is False
+            assert len(kwargs["safety_settings"]) == 5
+
+        async def ainvoke(self, messages):
+            assert messages[-1] == ("human", "What color is the sky?")
+            return SimpleNamespace(text=answer, response_metadata={"finish_reason": finish_reason})
+
+    monkeypatch.setitem(
+        sys.modules, "langchain_google_genai", SimpleNamespace(ChatGoogleGenerativeAI=ChatModel)
+    )
+    response = client.post(
+        "/api/invoke",
+        json={"service": "qa.answer.langchain", "input": {"query": " What color is the sky? "}},
+    )
+    assert response.status_code == status
+    if status == 200:
+        assert response.json() == {
+            "service": "qa.answer.langchain", "output": {"answer": "Blue."}
+        }
