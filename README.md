@@ -27,7 +27,7 @@ Then visit:
 Set `fe_username` and `fe_password` in the API server environment using those
 exact lowercase names. Set `FE_SESSION_SECRET` to a separate random secret of
 at least 32 characters. Generate one with
-`python -c 'import secrets; print(secrets.token_urlsafe(32))'`. Use the same
+`python3 -c 'import secrets; print(secrets.token_urlsafe(32))'`. Use the same
 signing secret across API workers and replicas.
 
 Send `POST /api/fe_login` with JSON containing `fe_username` and `fe_password`.
