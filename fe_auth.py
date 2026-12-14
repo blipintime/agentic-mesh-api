@@ -1,4 +1,5 @@
 import hmac
+import logging
 import os
 import re
 import secrets
@@ -10,6 +11,7 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, SecretStr
 
 router = APIRouter()
+logger = logging.getLogger("mywebsite_api.fe_auth")
 bearer = HTTPBearer(auto_error=False)
 TOKEN_LIFETIME = 3600
 SESSION_COOKIE = "__Host-fe-session"
@@ -82,6 +84,12 @@ def require_login(
         expires_at, _ = payload.split(".", 1)
         if hmac.compare_digest(token, sign_token(payload, key)) and time() < int(expires_at):
             return
+
+    if request.scope.get("endpoint") is session_status:
+        logger.error(
+            "Frontend session check failed",
+            extra={"route": "/api/fe_session", "status_code": 401},
+        )
 
     raise HTTPException(
         401,
