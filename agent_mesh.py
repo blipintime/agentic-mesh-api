@@ -7,7 +7,7 @@ from functools import partial
 from time import perf_counter
 from typing import Annotated, Any
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 from fastapi.exceptions import RequestValidationError
 from google.adk.agents import Agent
 from google.adk.agents.remote_a2a_agent import RemoteA2aAgent
@@ -23,6 +23,7 @@ from pydantic import (
     ValidationError,
 )
 
+from fe_auth import require_login
 from guardrails import (
     BLOCKED_FINISH_REASONS,
     DEFAULT_SAFETY_SETTINGS,
@@ -177,7 +178,7 @@ async def call_peer(request: TextQuery, *, card: HttpUrl) -> TextAnswer:
 local_services = {"qa.answer": service_handler(TextQuery, answer_question)}
 
 
-@router.post("/api/invoke")
+@router.post("/api/invoke", dependencies=[Depends(require_login)])
 async def invoke_service(request: Invocation) -> InvocationResult:
     """Dispatch an invocation to the registered implementation of a service."""
     try:

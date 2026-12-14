@@ -1,14 +1,27 @@
 import platform
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
+from fastapi.exception_handlers import request_validation_exception_handler
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
 from agent_mesh import router as agent_router
 from app_logging import configure_logging
+from fe_auth import login
+from fe_auth import router as auth_router
 
 configure_logging()
 app = FastAPI(title="MyWebsite API", version="0.1.0")
+app.include_router(auth_router)
 app.include_router(agent_router)
+
+
+@app.exception_handler(RequestValidationError)
+async def handle_validation_error(request: Request, exc: RequestValidationError):
+    if request.scope.get("endpoint") is login:
+        return JSONResponse(status_code=422, content={"detail": "Invalid login request"})
+    return await request_validation_exception_handler(request, exc)
 
 
 class DemoItem(BaseModel):

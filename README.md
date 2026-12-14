@@ -22,6 +22,37 @@ Then visit:
 - `POST http://127.0.0.1:8000/demo` — Demo POST endpoint accepting `{"name": "...", "description": "..."}`.
 - `http://127.0.0.1:8000/docs` — Interactive Swagger UI.
 
+## Frontend login
+
+Set `fe_username` and `fe_password` in the API server environment using those
+exact lowercase names. Set `FE_SESSION_SECRET` to a separate random secret of
+at least 32 characters. Generate one with
+`python -c 'import secrets; print(secrets.token_urlsafe(32))'`. Use the same
+signing secret across API workers and replicas.
+
+Send `POST /api/fe_login` with JSON containing `fe_username` and `fe_password`.
+A successful response returns HTTP `200` with `access_token`,
+`token_type: "bearer"`, and `expires_in: 3600`. It also sets a one-hour
+`Secure`, `HttpOnly`, `SameSite=Strict` cookie.
+
+Serve the frontend and API on the same HTTPS origin for browser login.
+On page load, call `GET /api/fe_session`. A `200` with `{"logged_in":true}`
+restores the signed-in view after refresh. A `401` indicates that the user
+needs to sign in. For cookie-authenticated `POST /api/invoke` requests,
+include `X-FE-Session: 1` to prevent cross-origin form submissions. The browser
+sends the cookie automatically on same-origin requests.
+
+API clients can send `Authorization: Bearer <access_token>` on invocations.
+
+Login returns `403` for incorrect credentials, `422` for malformed input, and
+`503` when credentials or the signing secret are missing or invalid.
+Invocations with missing, invalid, or expired tokens return `401`. Rotate
+`FE_SESSION_SECRET` to invalidate all issued tokens, including when rotating the
+shared login credentials. Serve both endpoints over HTTPS in production.
+
+In the examples below, set `ACCESS_TOKEN` to the `access_token` from the login
+response on the API host you are calling.
+
 ## Query the agent mesh
 
 `POST /api/invoke` is the single service entry point. Send a required
@@ -40,6 +71,7 @@ and restart the app. [Google AI Studio API keys](https://aistudio.google.com/api
 
 ```bash
 curl -sS http://127.0.0.1:8000/api/invoke \
+  -H "Authorization: Bearer ${ACCESS_TOKEN}" \
   -H 'Content-Type: application/json' \
   -d '{"service":"qa.answer","input":{"query":"What color is the sky?"}}'
 ```
@@ -67,6 +99,7 @@ Call a registered peer through the same gateway:
 
 ```bash
 curl -sS http://127.0.0.1:8000/api/invoke \
+  -H "Authorization: Bearer ${ACCESS_TOKEN}" \
   -H 'Content-Type: application/json' \
   -d '{"service":"reference.lookup","input":{"query":"What color is the sky?"}}'
 ```
@@ -75,6 +108,7 @@ With AGENT_MESH_CARDS unset and GEMINI_API_KEY set on the deployed app, call the
 
 ```bash
 curl -sS https://your-api.example.com/api/invoke \
+  -H "Authorization: Bearer ${ACCESS_TOKEN}" \
   -H 'Content-Type: application/json' \
   -d '{"service":"qa.answer","input":{"query":"What color is the sky?"}}'
 ```

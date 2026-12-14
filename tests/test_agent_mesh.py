@@ -13,7 +13,26 @@ import agent_mesh
 from main import app
 from passenger_wsgi import application
 
-client = TestClient(app)
+@pytest.fixture(autouse=True)
+def login_config(monkeypatch):
+    monkeypatch.setenv("fe_username", "tester")
+    monkeypatch.setenv("fe_password", "test-password")
+    monkeypatch.setenv("FE_SESSION_SECRET", "a" * 32)
+
+
+def authenticate(client):
+    response = client.post(
+        "/api/fe_login", json={"fe_username": "tester", "fe_password": "test-password"}
+    )
+    assert response.status_code == 200
+    client.headers["Authorization"] = f"Bearer {response.json()['access_token']}"
+
+
+@pytest.fixture
+def client():
+    with TestClient(app) as client:
+        authenticate(client)
+        yield client
 
 
 def test_qa_through_passenger(monkeypatch):
@@ -31,6 +50,7 @@ def test_qa_through_passenger(monkeypatch):
     with httpx.Client(
         transport=httpx.WSGITransport(app=application), base_url="http://testserver"
     ) as gateway:
+        authenticate(gateway)
         response = gateway.post(
             "/api/invoke",
             json={"service": "qa.answer", "input": {"query": "What color is the sky?"}},
@@ -59,6 +79,8 @@ def test_remote_service_through_a2a(monkeypatch, service):
 
     # Exercise agent card discovery and JSON-RPC without opening a network port.
     with TestClient(remote_app), TestClient(app) as gateway:
+        authenticate(gateway)
+
         async def open_peer():
             return httpx.AsyncClient(transport=httpx.ASGITransport(app=remote_app))
 
@@ -82,7 +104,7 @@ def test_remote_service_through_a2a(monkeypatch, service):
     }
 
 
-def test_invalid_input_and_unavailable_services(monkeypatch):
+def test_invalid_input_and_unavailable_services(monkeypatch, client):
     monkeypatch.delenv("GEMINI_API_KEY", raising=False)
     monkeypatch.delenv("GOOGLE_API_KEY", raising=False)
     monkeypatch.delenv("AGENT_MESH_CARDS", raising=False)
@@ -97,7 +119,7 @@ def test_invalid_input_and_unavailable_services(monkeypatch):
     assert client.post("/agents/query", json={"query": "Hello"}).status_code == 404
 
 
-def test_qa_blocks_unsafe_llm_text_and_configures_safety_settings(monkeypatch):
+def test_qa_blocks_unsafe_llm_text_and_configures_safety_settings(monkeypatch, client):
     monkeypatch.setenv("GEMINI_API_KEY", "test-key")
     monkeypatch.delenv("AGENT_MESH_CARDS", raising=False)
     observed_safety_settings = []
@@ -123,7 +145,7 @@ def test_qa_blocks_unsafe_llm_text_and_configures_safety_settings(monkeypatch):
     assert len(observed_safety_settings[0]) == 5
 
 
-def test_qa_blocks_upstream_safety_finish_reason(monkeypatch):
+def test_qa_blocks_upstream_safety_finish_reason(monkeypatch, client):
     monkeypatch.setenv("GEMINI_API_KEY", "test-key")
     monkeypatch.delenv("AGENT_MESH_CARDS", raising=False)
 
@@ -164,6 +186,8 @@ def test_remote_a2a_blocks_unsafe_output(monkeypatch):
     )
 
     with TestClient(remote_app), TestClient(app) as gateway:
+        authenticate(gateway)
+
         async def open_peer():
             return httpx.AsyncClient(transport=httpx.ASGITransport(app=remote_app))
 
