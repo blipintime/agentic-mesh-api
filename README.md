@@ -139,6 +139,13 @@ Pass searchable metadata through `extra`. The application's handled error logs
 include diagnostic fields such as exception type and upstream status without
 including query text, API keys, or raw upstream response bodies.
 
+Local Gemini responses generate an `llm_usage` JSON event. Filter for
+`logs{@event="llm_usage"}` in Railway and group by `request_id` to see the
+model calls from one API invocation. Records include the service, framework,
+model, token counts, and `estimated_cost_usd`. The estimate uses standard
+paid Gemini rates even on a free-tier project. Missing usage or rates yield
+a null estimate.
+
 ### Railway
 
 Leave `LOG_FILE` unset. The application writes one JSON record per line to

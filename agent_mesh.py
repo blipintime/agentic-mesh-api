@@ -6,6 +6,7 @@ from contextlib import aclosing
 from functools import partial
 from time import perf_counter
 from typing import Annotated, Any
+from uuid import uuid4
 
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.exceptions import RequestValidationError
@@ -30,9 +31,11 @@ from guardrails import (
     UnsafeOutputError,
     ensure_safe_output,
 )
+from llm_usage import GEMINI_MODEL, log_adk_usage, log_langchain_usage, usage_request
 
 router = APIRouter()
 logger = logging.getLogger("mywebsite_api.agent_mesh")
+
 ServiceName = Annotated[
     str,
     StringConstraints(max_length=128, pattern=r"^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+$"),
@@ -155,7 +158,8 @@ async def answer_question(request: TextQuery) -> TextAnswer:
             async with client.aio:
                 agent = Agent(
                     name="qa",
-                    model=Gemini(model="gemini-3.5-flash-lite", client=client),
+                    model=Gemini(model=GEMINI_MODEL, client=client),
+                    after_model_callback=log_adk_usage,
                     instruction="Answer basic questions accurately and concisely.",
                     generate_content_config=types.GenerateContentConfig(
                         safety_settings=DEFAULT_SAFETY_SETTINGS
@@ -186,7 +190,7 @@ async def answer_question_langchain(query: str) -> str:
 
     try:
         model = ChatGoogleGenerativeAI(
-            model="gemini-3.5-flash-lite",
+            model=GEMINI_MODEL,
             api_key=key,
             vertexai=False,
             safety_settings={
@@ -204,6 +208,8 @@ async def answer_question_langchain(query: str) -> str:
             "LangChain Gemini request failed", extra={"error_type": type(exc).__name__}
         )
         raise HTTPException(502, "Gemini could not complete the query") from None
+
+    log_langchain_usage(message)
 
     if message.response_metadata.get("finish_reason") in BLOCKED_FINISH_REASONS:
         logger.warning("LangChain response blocked by upstream safety filter")
@@ -251,6 +257,7 @@ langchain_service = service_handler(ParallelQueries, answer_parallel_questions)
 async def invoke_service(request: Invocation) -> InvocationResult:
     """Dispatch an invocation to the registered implementation of a service."""
     started_at = perf_counter()
+    usage_token = usage_request.set((uuid4().hex, request.service))
     try:
         if request.service == "qa.answer.langchain":
             handler = langchain_service
@@ -283,6 +290,7 @@ async def invoke_service(request: Invocation) -> InvocationResult:
         logger.info("Service invocation completed", extra={"service": request.service})
         return InvocationResult(service=request.service, output=output.model_dump(mode="json"))
     finally:
+        usage_request.reset(usage_token)
         logger.debug(
             "Service invocation execution time",
             extra={

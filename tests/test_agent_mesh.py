@@ -1,4 +1,6 @@
 import asyncio
+import json
+import logging
 import sys
 from types import SimpleNamespace
 
@@ -14,6 +16,7 @@ from google.adk.models.llm_response import LlmResponse
 from google.genai import types
 
 import agent_mesh
+from app_logging import JsonFormatter
 from main import app
 from passenger_wsgi import application
 
@@ -39,15 +42,37 @@ def client():
         yield client
 
 
-def test_qa_through_passenger(monkeypatch):
+@pytest.fixture
+def usage_events(caplog):
+    logger = logging.getLogger("mywebsite_api")
+    logger.addHandler(caplog.handler)
+    try:
+        yield lambda: [
+            json.loads(JsonFormatter().format(record))
+            for record in caplog.records
+            if getattr(record, "event", None) == "llm_usage"
+        ]
+    finally:
+        logger.removeHandler(caplog.handler)
+
+
+def test_qa_through_passenger(monkeypatch, usage_events):
     monkeypatch.setenv("GEMINI_API_KEY", "test-key")
     monkeypatch.delenv("AGENT_MESH_CARDS", raising=False)
 
     async def generate(model, request, stream=False):
         assert model.model == "gemini-3.5-flash-lite"
         assert request.contents[-1].parts[0].text == "What color is the sky?"
+        yield LlmResponse(partial=True)
         yield LlmResponse(
-            content=types.Content(role="model", parts=[types.Part(text="Blue.")])
+            content=types.Content(role="model", parts=[types.Part(text="Blue.")]),
+            usage_metadata=types.GenerateContentResponseUsageMetadata(
+                prompt_token_count=100,
+                cached_content_token_count=20,
+                candidates_token_count=5,
+                thoughts_token_count=5,
+                total_token_count=110,
+            ),
         )
 
     monkeypatch.setattr(Gemini, "generate_content_async", generate)
@@ -55,16 +80,22 @@ def test_qa_through_passenger(monkeypatch):
         transport=httpx.WSGITransport(app=application), base_url="http://testserver"
     ) as gateway:
         authenticate(gateway)
-        response = gateway.post(
-            "/api/invoke",
-            json={"service": "qa.answer", "input": {"query": "What color is the sky?"}},
-        )
+        payload = {"service": "qa.answer", "input": {"query": "What color is the sky?"}}
+        response = gateway.post("/api/invoke", json=payload)
+        assert gateway.post("/api/invoke", json=payload).status_code == 200
     assert response.status_code == 200
     assert response.json() == {"service": "qa.answer", "output": {"answer": "Blue."}}
+    event, next_event = usage_events()
+    assert event["request_id"] != next_event["request_id"]
+    assert event["framework"] == "adk"
+    assert event["service"] == "qa.answer"
+    assert event["output_tokens"] == 10
+    assert event["estimated_cost_usd"] == pytest.approx(0.0000496)
+    assert event["request_id"]
 
 
 @pytest.mark.parametrize("service", ["reference.lookup", "qa.answer"])
-def test_remote_service_through_a2a(monkeypatch, service):
+def test_remote_service_through_a2a(monkeypatch, service, usage_events):
     class EchoAgent(BaseAgent):
         async def _run_async_impl(self, ctx):
             question = ctx.user_content.parts[0].text
@@ -102,6 +133,7 @@ def test_remote_service_through_a2a(monkeypatch, service):
             gateway.portal.call(peer_http.aclose)
 
     assert response.status_code == 200, response.text
+    assert usage_events() == []
     assert response.json() == {
         "service": service,
         "output": {"answer": "Received: Hello"},
@@ -218,7 +250,9 @@ def test_remote_a2a_blocks_unsafe_output(monkeypatch):
     ("answer", "finish_reason", "status"),
     [("Blue.", "STOP", 200), ("Blue.", "SAFETY", 502), ("", "STOP", 502)],
 )
-def test_langchain_service_uses_local_model(monkeypatch, client, answer, finish_reason, status):
+def test_langchain_service_uses_local_model(
+    monkeypatch, client, answer, finish_reason, status, usage_events
+):
     monkeypatch.setenv("GEMINI_API_KEY", "test-key")
     monkeypatch.setenv(
         "AGENT_MESH_CARDS",
@@ -243,7 +277,17 @@ def test_langchain_service_uses_local_model(monkeypatch, client, answer, finish_
             assert messages[-1] == ("human", "What color are leaves?")
             second_started.set()
             await asyncio.wait_for(first_started.wait(), timeout=1)
-            return SimpleNamespace(text="Green.", response_metadata={"finish_reason": "STOP"})
+            return SimpleNamespace(
+                text="Green.",
+                response_metadata={"finish_reason": "STOP"},
+                usage_metadata={
+                    "input_tokens": 100,
+                    "input_token_details": {"cache_read": 20},
+                    "output_tokens": 10,
+                    "output_token_details": {"reasoning": 5},
+                    "total_tokens": 110,
+                },
+            )
 
     monkeypatch.setitem(
         sys.modules, "langchain_google_genai", SimpleNamespace(ChatGoogleGenerativeAI=ChatModel)
@@ -256,6 +300,16 @@ def test_langchain_service_uses_local_model(monkeypatch, client, answer, finish_
         },
     )
     assert response.status_code == status
+    events = usage_events()
+    assert len(events) == 2
+    assert events[0]["request_id"] == events[1]["request_id"]
+    assert events[0]["request_id"]
+    assert all(event["framework"] == "langchain" for event in events)
+    missing, priced = sorted(events, key=lambda event: event["total_tokens"] or 0)
+    assert missing["input_tokens"] is None
+    assert missing["estimated_cost_usd"] is None
+    assert priced["estimated_cost_usd"] == pytest.approx(0.0000496)
+    assert priced["pricing_basis"] == "standard_paid"
     if status == 200:
         assert response.json() == {
             "service": "qa.answer.langchain", "output": {"answers": ["Blue.", "Green."]}
