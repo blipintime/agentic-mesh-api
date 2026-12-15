@@ -146,7 +146,6 @@ async def run_agent(agent: Agent | RemoteA2aAgent, query: str) -> str:
 
 
 async def answer_question(request: TextQuery) -> TextAnswer:
-    started_at = perf_counter()
     try:
         key = os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY")
         if not key:
@@ -171,11 +170,6 @@ async def answer_question(request: TextQuery) -> TextAnswer:
         if exc.code == 429:
             raise HTTPException(429, "Gemini quota or rate limit reached") from None
         raise HTTPException(502, "Gemini could not complete the query") from None
-    finally:
-        logger.debug(
-            "answer_question execution time",
-            extra={"duration_ms": (perf_counter() - started_at) * 1000},
-        )
 
 
 async def answer_question_langchain(query: str) -> str:
@@ -256,33 +250,43 @@ langchain_service = service_handler(ParallelQueries, answer_parallel_questions)
 @router.post("/api/invoke", dependencies=[Depends(require_login)])
 async def invoke_service(request: Invocation) -> InvocationResult:
     """Dispatch an invocation to the registered implementation of a service."""
-    if request.service == "qa.answer.langchain":
-        handler = langchain_service
-    else:
-        try:
-            cards = agent_cards.validate_json(os.getenv("AGENT_MESH_CARDS", "{}"))
-        except ValidationError as exc:
-            logger.error(
-                "A2A service registry is misconfigured",
-                extra={"error_type": type(exc).__name__, "error_count": exc.error_count()},
-            )
-            raise HTTPException(503, "The A2A service registry is misconfigured") from None
-
-        if request.service in cards:
-            handler = service_handler(TextQuery, partial(call_peer, card=cards[request.service]))
-        else:
-            handler = local_services.get(request.service)
-    if handler is None:
-        raise HTTPException(404, "Unknown service")
-
+    started_at = perf_counter()
     try:
-        async with asyncio.timeout(30):
-            output = await handler(request.input)
-    except TimeoutError as exc:
-        logger.error(
-            "Service invocation timed out",
-            extra={"service": request.service, "error_type": type(exc).__name__},
+        if request.service == "qa.answer.langchain":
+            handler = langchain_service
+        else:
+            try:
+                cards = agent_cards.validate_json(os.getenv("AGENT_MESH_CARDS", "{}"))
+            except ValidationError as exc:
+                logger.error(
+                    "A2A service registry is misconfigured",
+                    extra={"error_type": type(exc).__name__, "error_count": exc.error_count()},
+                )
+                raise HTTPException(503, "The A2A service registry is misconfigured") from None
+
+            if request.service in cards:
+                handler = service_handler(TextQuery, partial(call_peer, card=cards[request.service]))
+            else:
+                handler = local_services.get(request.service)
+        if handler is None:
+            raise HTTPException(404, "Unknown service")
+
+        try:
+            async with asyncio.timeout(30):
+                output = await handler(request.input)
+        except TimeoutError as exc:
+            logger.error(
+                "Service invocation timed out",
+                extra={"service": request.service, "error_type": type(exc).__name__},
+            )
+            raise HTTPException(504, "The service did not respond in time") from None
+        logger.info("Service invocation completed", extra={"service": request.service})
+        return InvocationResult(service=request.service, output=output.model_dump(mode="json"))
+    finally:
+        logger.debug(
+            "Service invocation execution time",
+            extra={
+                "service": request.service,
+                "duration_ms": (perf_counter() - started_at) * 1000,
+            },
         )
-        raise HTTPException(504, "The service did not respond in time") from None
-    logger.info("Service invocation completed", extra={"service": request.service})
-    return InvocationResult(service=request.service, output=output.model_dump(mode="json"))
