@@ -24,6 +24,7 @@ from pydantic import (
     ValidationError,
 )
 
+from agentops import TimeQuery, lookup_time
 from fe_auth import require_login
 from guardrails import (
     BLOCKED_FINISH_REASONS,
@@ -250,6 +251,7 @@ async def call_peer(request: TextQuery, *, card: HttpUrl) -> TextAnswer:
 
 
 local_services = {"qa.answer": service_handler(TextQuery, answer_question)}
+agentops_time_service = service_handler(TimeQuery, lookup_time)
 langchain_service = service_handler(ParallelQueries, answer_parallel_questions)
 
 
@@ -261,6 +263,10 @@ async def invoke_service(request: Invocation) -> InvocationResult:
     try:
         if request.service == "qa.answer.langchain":
             handler = langchain_service
+        elif request.service == "agentops.time":
+            handler = (
+                agentops_time_service if os.getenv("AGENTOPS_TIME_ENABLED") == "true" else None
+            )
         else:
             try:
                 cards = agent_cards.validate_json(os.getenv("AGENT_MESH_CARDS", "{}"))

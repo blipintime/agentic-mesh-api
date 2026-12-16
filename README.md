@@ -91,6 +91,24 @@ locally and accepts `GEMINI_API_KEY` or
 `GOOGLE_API_KEY`. Reinstall the API package after upgrading to pick up
 `langchain-google-genai`.
 
+### Look up the local time
+
+Set `AGENTOPS_TIME_ENABLED=true` in the gateway environment to enable
+`agentops.time`. Send a nonempty `input.timezone` of at most 128 characters
+after trimming. The response includes `output.timezone`, `output.iso` with
+the local offset, and `output.utc` for the same instant in UTC.
+
+```bash
+curl -sS http://127.0.0.1:8000/api/invoke \
+  -H "Authorization: Bearer ${ACCESS_TOKEN}" \
+  -H 'Content-Type: application/json' \
+  -d '{"service":"agentops.time","input":{"timezone":"Asia/Tokyo"}}'
+```
+
+The gateway calls the public AgentOps A2A endpoint without provider credentials.
+The free allowance is 30 units per minute and 200 units per day per client IP.
+[AgentOps documentation](https://agentops.tools/docs/)
+
 ### Connect a federated agent
 
 Set `AGENT_MESH_CARDS` in the gateway environment to a JSON object mapping
