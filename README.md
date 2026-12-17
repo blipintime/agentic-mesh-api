@@ -1,6 +1,6 @@
-# MyWebsite API
+# Agentic Mesh
 
-A demo FastAPI application built with Python 3.13.
+A demo FastAPI application built with Python 3.13 demonstrating AI agents, remote and local.
 
 ## Setup
 
