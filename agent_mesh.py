@@ -4,12 +4,14 @@ import os
 from collections.abc import Awaitable, Callable
 from contextlib import aclosing
 from functools import partial
+from random import choice, randint
 from time import perf_counter
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 from uuid import uuid4
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, Header, HTTPException
 from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
 from google.adk.agents import Agent
 from google.adk.agents.remote_a2a_agent import RemoteA2aAgent
 from google.adk.models.google_llm import Gemini
@@ -18,6 +20,8 @@ from google.genai import Client, types
 from google.genai.errors import APIError
 from pydantic import (
     BaseModel,
+    ConfigDict,
+    Field,
     HttpUrl,
     StringConstraints,
     TypeAdapter,
@@ -64,6 +68,32 @@ class ParallelAnswers(BaseModel):
 
 class TextAnswer(BaseModel):
     answer: str
+
+
+class EmptyInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+class AnimalNameResult(BaseModel):
+    name: str
+
+
+class MonthlyReportResult(BaseModel):
+    total_revenue: int
+
+
+class AnimalMessagePart(BaseModel):
+    text: Annotated[str, StringConstraints(min_length=1)]
+
+
+class AnimalMessage(BaseModel):
+    messageId: Annotated[str, StringConstraints(min_length=1)]
+    role: Literal["ROLE_USER"]
+    parts: Annotated[list[AnimalMessagePart], Field(min_length=1)]
+
+
+class AnimalSendMessage(BaseModel):
+    message: AnimalMessage
 
 
 class Invocation(BaseModel):
@@ -250,9 +280,56 @@ async def call_peer(request: TextQuery, *, card: HttpUrl) -> TextAnswer:
         await agent.cleanup()
 
 
+async def pick_animal(_request: EmptyInput) -> AnimalNameResult:
+    return AnimalNameResult(
+        name=choice(("dolphin", "elephant", "cat", "otter", "fox", "penguin", "giraffe"))
+    )
+
+
+async def monthly_report(_request: EmptyInput) -> MonthlyReportResult:
+    return MonthlyReportResult(total_revenue=randint(1_000, 19_999))
+
+
 local_services = {"qa.answer": service_handler(TextQuery, answer_question)}
+animal_name_service = service_handler(EmptyInput, pick_animal)
+monthly_report_service = service_handler(EmptyInput, monthly_report)
 agentops_time_service = service_handler(TimeQuery, lookup_time)
 langchain_service = service_handler(ParallelQueries, answer_parallel_questions)
+
+
+@router.post("/a2a/message:send", dependencies=[Depends(require_login)])
+async def send_animal_message(
+    request: AnimalSendMessage,
+    version: Annotated[str, Header(alias="A2A-Version")] = "1.0",
+) -> JSONResponse:
+    if version != "1.0":
+        return JSONResponse(
+            {
+                "type": "https://a2a-protocol.org/errors/version-not-supported",
+                "title": "Protocol Version Not Supported",
+                "status": 400,
+                "supportedVersions": ["1.0"],
+            },
+            status_code=400,
+            media_type="application/problem+json",
+        )
+    service = (
+        "monthly.report"
+        if request.message.parts[0].text.strip() == "monthly.report"
+        else "animal.name"
+    )
+    result = await invoke_service(Invocation(service=service, input={}))
+    part = {"data": result.output} if service == "monthly.report" else {"text": result.output["name"]}
+    return JSONResponse(
+        {
+            "message": {
+                "messageId": uuid4().hex,
+                "role": "ROLE_AGENT",
+                "parts": [part],
+            }
+        },
+        media_type="application/a2a+json",
+    )
 
 
 @router.post("/api/invoke", dependencies=[Depends(require_login)])
@@ -263,6 +340,10 @@ async def invoke_service(request: Invocation) -> InvocationResult:
     try:
         if request.service == "qa.answer.langchain":
             handler = langchain_service
+        elif request.service == "animal.name":
+            handler = animal_name_service
+        elif request.service == "monthly.report":
+            handler = monthly_report_service
         elif request.service == "agentops.time":
             handler = (
                 agentops_time_service if os.getenv("AGENTOPS_TIME_ENABLED") == "true" else None

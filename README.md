@@ -55,10 +55,32 @@ response on the API host you are calling.
 
 ## Query the agent mesh
 
-`POST /api/invoke` is the single service entry point. Send a required
+`GET /.well-known/agent-card.json` publishes gateway discovery metadata.
+The card describes the authenticated `POST /api/invoke` API in its `invoke`
+field. It advertises one A2A 1.0 HTTP+JSON interface at `/a2a`.
+Send a text message to `POST /a2a/message:send` with a gateway bearer token
+to call `animal.name` and receive a text reply.
+
+```bash
+curl -sS http://127.0.0.1:8000/a2a/message:send \
+  -H "Authorization: Bearer ${ACCESS_TOKEN}" \
+  -H 'A2A-Version: 1.0' \
+  -H 'Content-Type: application/a2a+json' \
+  -d '{"message":{"messageId":"1","role":"ROLE_USER","parts":[{"text":"Pick an animal"}]}}'
+```
+
+`POST /api/invoke` accepts the gateway’s service invocation format. Send a required
 `service` identifier and an `input` object. The gateway validates the
 input for that service and returns its result in `output`. Unknown services
 return `404` and invalid input returns `422`.
+
+`animal.name` returns a random animal name in `output.name`. Use the
+authenticated request body `{"service":"animal.name","input":{}}`.
+
+`monthly.report` returns a sample integer in `output.total_revenue`, such as
+`13888`. Send `{"service":"monthly.report","input":{}}` to `/api/invoke` or
+send a text part containing `monthly.report` to `/a2a/message:send` to receive
+the report as an A2A data part.
 
 `qa.answer` accepts a text `query`. It runs on Google's Agent Development
 Kit (ADK) with Gemini 3.5 Flash-Lite and starts a fresh session for each call.

@@ -17,6 +17,49 @@ app.include_router(auth_router)
 app.include_router(agent_router)
 
 
+@app.get("/.well-known/agent-card.json")
+def read_agent_card(request: Request) -> dict[str, object]:
+    return {
+        "name": app.title,
+        "description": "Authenticated gateway for question answering, animal names, sample revenue reports, and timezone lookup.",
+        "version": app.version,
+        "documentationUrl": str(request.url_for("swagger_ui_html")),
+        "supportedInterfaces": [
+            {
+                "url": str(request.url_for("send_animal_message")).removesuffix("/message:send"),
+                "protocolBinding": "HTTP+JSON",
+                "protocolVersion": "1.0",
+            },
+        ],
+        "securitySchemes": {"bearer": {"httpAuthSecurityScheme": {"scheme": "bearer"}}},
+        "securityRequirements": [{"schemes": {"bearer": {"scopes": []}}}],
+        "capabilities": {},
+        "defaultInputModes": ["text/plain"],
+        "defaultOutputModes": ["text/plain"],
+        "skills": [
+            {
+                "id": "animal.name",
+                "name": "Random animal name",
+                "description": "Return the name of a randomly selected animal. Send an empty input object.",
+                "tags": ["animals", "random"],
+            },
+            {
+                "id": "monthly.report",
+                "name": "Sample monthly revenue report",
+                "description": "Send the text monthly.report to receive a randomly generated total_revenue.",
+                "tags": ["revenue", "random"],
+                "outputModes": ["application/json"],
+            },
+        ],
+        "invoke": {
+            "url": str(request.url_for("invoke_service")),
+            "method": "POST",
+            "authentication": "bearer",
+            "bodyFields": ["service", "input"],
+        },
+    }
+
+
 @app.exception_handler(RequestValidationError)
 async def handle_validation_error(request: Request, exc: RequestValidationError):
     if request.scope.get("endpoint") is login:
