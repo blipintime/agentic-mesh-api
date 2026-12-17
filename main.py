@@ -12,7 +12,7 @@ from fe_auth import login
 from fe_auth import router as auth_router
 
 configure_logging()
-app = FastAPI(title="MyWebsite API", version="0.1.0")
+app = FastAPI(title="Agentic Mesh API", version="0.1.0")
 app.include_router(auth_router)
 app.include_router(agent_router)
 
@@ -21,7 +21,7 @@ app.include_router(agent_router)
 def read_agent_card(request: Request) -> dict[str, object]:
     return {
         "name": app.title,
-        "description": "Authenticated gateway for question answering, animal names, sample revenue reports, and timezone lookup.",
+        "description": "Authenticated gateway for question answering: revenue reports, and other lookups.",
         "version": app.version,
         "documentationUrl": str(request.url_for("swagger_ui_html")),
         "supportedInterfaces": [
