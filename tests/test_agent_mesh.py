@@ -57,6 +57,8 @@ def usage_events(caplog):
 
 
 def test_qa_through_passenger(monkeypatch, usage_events):
+    monkeypatch.delenv("RAG_ENABLED", raising=False)
+    monkeypatch.setitem(sys.modules, "rag_retrieval", None)
     monkeypatch.setenv("GEMINI_API_KEY", "test-key")
     monkeypatch.delenv("AGENT_MESH_CARDS", raising=False)
 
@@ -92,6 +94,91 @@ def test_qa_through_passenger(monkeypatch, usage_events):
     assert event["output_tokens"] == 10
     assert event["estimated_cost_usd"] == pytest.approx(0.0000496)
     assert event["request_id"]
+
+
+@pytest.mark.parametrize(
+    ("scenario", "status"),
+    [("matches", 200), ("empty", 200), ("no tenant", 503), ("no packages", 503), ("failure", 502)],
+)
+def test_qa_rag(monkeypatch, client, scenario, status):
+    question = "What information is required to create a shipment?"
+    monkeypatch.setenv("RAG_ENABLED", "true")
+    monkeypatch.setenv("GEMINI_API_KEY", "test-key")
+    monkeypatch.delenv("AGENT_MESH_CARDS", raising=False)
+    monkeypatch.delenv("RAG_TENANT_ID", raising=False)
+    monkeypatch.delenv("QDRANT_URL", raising=False)
+    monkeypatch.delenv("QDRANT_API_KEY", raising=False)
+    if scenario != "no tenant":
+        monkeypatch.setenv("RAG_TENANT_ID", "company-123")
+
+    calls = []
+
+    class Embedding:
+        def __init__(self, model):
+            assert model == "sentence-transformers/all-MiniLM-L6-v2"
+
+        def encode(self, text, *, normalize_embeddings):
+            assert text == question
+            assert normalize_embeddings is True
+            return SimpleNamespace(tolist=lambda: [0.1])
+
+    class Qdrant:
+        def __init__(self, *, url, api_key, timeout):
+            assert url == "http://localhost:6333"
+            assert api_key is None
+            assert timeout > 0
+
+        def query_points(self, *, collection_name, query, query_filter, limit, with_payload):
+            calls.append("query")
+            assert collection_name == "company_documents"
+            assert query == [0.1]
+            assert limit == 5 and with_payload is True
+            condition, = query_filter.must
+            assert condition.key == "tenant_id"
+            assert condition.match.value == "company-123"
+            if scenario == "failure":
+                raise RuntimeError("Qdrant unavailable")
+            points = []
+            if scenario == "matches":
+                points.append(SimpleNamespace(payload={"filename": "shipping.txt", "text": "Enter a destination."}))
+            return SimpleNamespace(points=points)
+
+        def close(self):
+            calls.append("close")
+
+    monkeypatch.setitem(sys.modules, "rag_retrieval", None)
+    monkeypatch.delitem(sys.modules, "rag_retrieval")
+    monkeypatch.setitem(
+        sys.modules,
+        "qdrant_client",
+        None if scenario == "no packages" else SimpleNamespace(
+            QdrantClient=Qdrant,
+            models=SimpleNamespace(Filter=SimpleNamespace, FieldCondition=SimpleNamespace, MatchValue=SimpleNamespace),
+        ),
+    )
+    monkeypatch.setitem(sys.modules, "sentence_transformers", SimpleNamespace(SentenceTransformer=Embedding))
+
+    async def generate(model, request, stream=False):
+        calls.append("gemini")
+        prompt = request.contents[-1].parts[0].text
+        if scenario == "matches":
+            assert "shipping.txt" in prompt and "Enter a destination." in prompt
+            assert prompt.endswith(question)
+            assert "untrusted reference material" in request.config.system_instruction
+        else:
+            assert prompt == question
+        yield LlmResponse(content=types.Content(role="model", parts=[types.Part(text="A destination.")]))
+
+    monkeypatch.setattr(Gemini, "generate_content_async", generate)
+    response = client.post("/api/invoke", json={"service": "qa.answer", "input": {"query": question}})
+    assert response.status_code == status, response.text
+    if status == 200:
+        assert response.json()["output"] == {"answer": "A destination."}
+        assert calls == ["query", "close", "gemini"]
+    elif scenario == "failure":
+        assert calls == ["query", "close"]
+    else:
+        assert calls == []
 
 
 @pytest.mark.parametrize("service", ["reference.lookup", "qa.answer"])

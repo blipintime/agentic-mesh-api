@@ -104,6 +104,24 @@ A typical response is:
 {"service":"qa.answer","output":{"answer":"The sky usually appears blue on a clear day."}}
 ```
 
+### Enable Qdrant retrieval for local QA
+
+Install the optional dependencies with `pip install -e ".[rag]"`. Set
+`RAG_ENABLED=true` and `RAG_TENANT_ID` to the tenant used when ingesting the
+documents. All authenticated callers of the local `qa.answer` service share
+this tenant. Set `QDRANT_URL` if Qdrant runs outside `http://localhost:6333`,
+and set `QDRANT_API_KEY` if the server requires authentication.
+
+Populate the `company_documents` collection with normalized 384-dimensional
+cosine vectors from `sentence-transformers/all-MiniLM-L6-v2` and payloads
+containing `tenant_id`, `filename`, and `text`. The embedding model loads on
+the first retrieval in each worker and downloads its weights if they are
+absent from the local model cache.
+
+The agent receives up to five matching excerpts and can answer from general
+knowledge when they are insufficient. Missing dependencies or tenant
+configuration return HTTP `503`. Retrieval failures return HTTP `502`.
+
 ### Query Gemini through LangChain
 
 Send `input.query` and `input.other_query` to `qa.answer.langchain`. Two
