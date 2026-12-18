@@ -1,8 +1,13 @@
 import asyncio
+import json
+import os
 import platform
 from contextlib import asynccontextmanager
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from typing import Annotated
 
-from fastapi import FastAPI, Request
+from fastapi import Depends, FastAPI, HTTPException, Query, Request, Response
 from fastapi.exception_handlers import request_validation_exception_handler
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
@@ -10,7 +15,7 @@ from pydantic import BaseModel
 
 from agent_mesh import router as agent_router
 from app_logging import configure_logging, logger
-from fe_auth import login
+from fe_auth import login, require_login
 from fe_auth import router as auth_router
 
 async def log_hourly() -> None:
@@ -33,6 +38,40 @@ configure_logging()
 app = FastAPI(title="Agentic Mesh API", version="0.1.0", lifespan=lifespan)
 app.include_router(auth_router)
 app.include_router(agent_router)
+
+
+@app.get("/event-search", dependencies=[Depends(require_login)])
+def search_events(
+    query: Annotated[str, Query(min_length=1)], response: Response
+) -> list[dict[str, str]]:
+    filename = os.getenv("LOG_FILE")
+    if not filename:
+        raise HTTPException(503, "Event log is unavailable")
+
+    now = datetime.now(UTC)
+    cutoff = now - timedelta(hours=24)
+    results = []
+    try:
+        with Path(filename).expanduser().open(encoding="utf-8", errors="replace") as log:
+            for line in log:
+                try:
+                    entry = json.loads(line)
+                    timestamp = datetime.fromisoformat(entry["timestamp"])
+                except (ValueError, KeyError, TypeError):
+                    continue
+                if timestamp.tzinfo is None or not cutoff <= timestamp <= now:
+                    continue
+                if query in json.dumps(entry, ensure_ascii=False):
+                    results.append({
+                        field: entry[field]
+                        for field in ("timestamp", "level", "message")
+                        if isinstance(entry.get(field), str)
+                    })
+    except (OSError, RuntimeError) as exc:
+        raise HTTPException(503, "Event log is unavailable") from exc
+
+    response.headers["Cache-Control"] = "no-store"
+    return results
 
 
 @app.get("/.well-known/agent-card.json")
