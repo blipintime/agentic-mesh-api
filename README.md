@@ -1,4 +1,4 @@
-# Agentic Mesh
+# Agentic Mesh API
 
 A demo FastAPI application built with Python 3.13 demonstrating AI agents, remote and local.
 
@@ -122,27 +122,10 @@ The agent receives up to five matching excerpts and can answer from general
 knowledge when they are insufficient. Missing dependencies or tenant
 configuration return HTTP `503`. Retrieval failures return HTTP `502`.
 
-### Run the Neo4j document graph demo
+### Run the Neo4j document graph demos
 
-Start your Neo4j instance in Neo4j Desktop. From the project root, install
-the driver into the virtual environment:
-
-```bash
-.venv/bin/python -m pip install -e '.[neo4j]'
-```
-
-Run the demo in zsh. It prompts for your Neo4j password without echoing it:
-
-```zsh
-read -rs 'NEO4J_PASSWORD?Neo4j password: '
-printf '\n'
-NEO4J_DATABASE=neo4j NEO4J_PASSWORD="$NEO4J_PASSWORD" \
-  .venv/bin/python rag_graph_neo4j.py
-unset NEO4J_PASSWORD
-```
-
-If you're using a different database, set `NEO4J_DATABASE` to the name shown
-under **Databases** in Neo4j Desktop.
+The Neo4j examples and setup instructions are in the
+[Agentic Mesh Graph Database project](../agentic-graph-database/README.md).
 
 ### Query Gemini through LangChain
 
