@@ -29,6 +29,7 @@ async def lifespan(app: FastAPI):
     async with asyncio.TaskGroup() as tasks:
         hourly_task = tasks.create_task(log_hourly())
         try:
+            logger.info("Started successfully.")
             yield
         finally:
             hourly_task.cancel()
