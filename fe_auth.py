@@ -3,6 +3,7 @@ import logging
 import os
 import re
 import secrets
+from collections.abc import Mapping
 from time import time
 from typing import Annotated, Literal
 
@@ -70,20 +71,42 @@ def login(credentials: LoginRequest, request: Request, response: Response) -> Lo
     return LoginResult(access_token=token)
 
 
-def require_login(
-    request: Request,
-    credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer)],
-) -> None:
-    token = credentials.credentials if credentials else ""
-    if not request.headers.get("authorization"):
-        if request.method == "GET" or request.headers.get("x-fe-session") == "1":
-            token = request.cookies.get(SESSION_COOKIE, "")
+def is_authenticated(
+    *,
+    authorization: str | None = None,
+    cookies: Mapping[str, str] | None = None,
+    method: str = "GET",
+    x_fe_session: str | None = None,
+) -> bool:
+    token = ""
+    if authorization:
+        scheme, _, value = authorization.partition(" ")
+        if scheme.lower() == "bearer":
+            token = value.strip()
+    elif cookies and (method == "GET" or x_fe_session == "1"):
+        token = cookies.get(SESSION_COOKIE, "")
+
     key = os.getenv("FE_SESSION_SECRET", "")
     if len(key) >= 32 and TOKEN_FORMAT.fullmatch(token):
         payload, _ = token.rsplit(".", 1)
         expires_at, _ = payload.split(".", 1)
         if hmac.compare_digest(token, sign_token(payload, key)) and time() < int(expires_at):
-            return
+            return True
+    return False
+
+
+def require_login(
+    request: Request,
+    credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer)],
+) -> None:
+    authorization = f"Bearer {credentials.credentials}" if credentials else request.headers.get("authorization")
+    if is_authenticated(
+        authorization=authorization,
+        cookies=request.cookies,
+        method=request.method,
+        x_fe_session=request.headers.get("x-fe-session"),
+    ):
+        return
 
     if request.scope.get("endpoint") is session_status:
         logger.error(
