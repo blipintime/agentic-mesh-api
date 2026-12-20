@@ -1,6 +1,10 @@
 import asyncio
+import sys
+from pathlib import Path
 
 from a2wsgi import ASGIMiddleware
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from app_logging import logger
 from main import app, log_hourly
