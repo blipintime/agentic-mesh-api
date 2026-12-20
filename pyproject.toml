@@ -9,6 +9,7 @@ dependencies = [
     "fastapi>=0.115.0",
     "google-adk[a2a]>=2.16,<3",
     "langchain-google-genai>=4,<5",
+    "mcp>=2,<3",
     "uvicorn[standard]>=0.32.0",
 ]
 
@@ -26,7 +27,7 @@ dev = [
 ]
 
 [tool.setuptools]
-py-modules = ["main", "agent_mesh", "agentops", "app_logging", "fe_auth", "guardrails", "llm_usage", "passenger_wsgi", "rag_retrieval"]
+py-modules = ["main", "agent_mesh", "agentops", "app_logging", "fe_auth", "guardrails", "llm_usage", "mesh_mcp", "passenger_wsgi", "rag_retrieval"]
 
 [tool.pytest.ini_options]
 pythonpath = ["."]

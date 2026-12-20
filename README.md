@@ -185,6 +185,46 @@ curl -sS https://your-api.example.com/api/invoke \
   -d '{"service":"qa.answer","input":{"query":"What color is the sky?"}}'
 ```
 
+## Model Context Protocol (MCP) server
+
+The gateway exposes a standards-compliant MCP server (powered by the official
+`mcp` Python SDK) over both **Streamable HTTP** and **stdio**.
+
+### Exposed tools and resources
+
+Tools:
+- `animal_name` — Calls `animal.name` and returns a random animal name.
+- `monthly_report` — Calls `monthly.report` and returns a sample `total_revenue`.
+- `qa_answer` — Calls `qa.answer` (ADK + Gemini, with optional Qdrant RAG).
+- `qa_answer_langchain` — Calls `qa.answer.langchain` for two parallel Gemini calls.
+- `agentops_time` — Calls `agentops.time` (requires `AGENTOPS_TIME_ENABLED=true`).
+- `invoke_service` — Calls any registered gateway service, including federated
+  `AGENT_MESH_CARDS` peers.
+- `event_search` — Searches the last 24 hours of structured logs in `LOG_FILE`.
+
+Resources:
+- `mesh://agent-card` (`application/json`) — Gateway agent card metadata.
+- `mesh://services` (`application/json`) — Catalog of local and federated services.
+
+### Streamable HTTP transport (`/mcp`)
+
+`POST /mcp`, `GET /mcp`, and `DELETE /mcp` are mounted directly on the FastAPI
+app and reuse the gateway authentication (`Authorization: Bearer <access_token>`
+or same-origin session cookie with `X-FE-Session: 1` for non-GET requests).
+Unauthenticated requests receive HTTP `401` with `WWW-Authenticate: Bearer`.
+
+DNS rebinding protection is enabled by default for loopback hosts
+(`127.0.0.1`, `localhost`, `[::1]`). For deployed hosts, set comma-separated
+`MCP_ALLOWED_HOSTS` and `MCP_ALLOWED_ORIGINS`.
+
+### Stdio transport
+
+Run the MCP server directly over stdio (invokes local handlers in-process):
+
+```bash
+python -m mesh_mcp
+```
+
 ## Application logging
 
 Application modules use Python's standard logging API. Use a logger under the

@@ -1,22 +1,22 @@
 import asyncio
-import json
-import os
 import platform
 from contextlib import asynccontextmanager
-from datetime import UTC, datetime, timedelta
-from pathlib import Path
 from typing import Annotated
 
-from fastapi import Depends, FastAPI, HTTPException, Query, Request, Response
+from fastapi import Depends, FastAPI, Query, Request, Response
 from fastapi.exception_handlers import request_validation_exception_handler
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
+from starlette.routing import Route
 
 from agent_mesh import router as agent_router
-from app_logging import configure_logging, logger
+from app_logging import configure_logging, logger, search_event_log
 from fe_auth import login, require_login
 from fe_auth import router as auth_router
+from mesh_mcp import build_agent_card, create_mcp_asgi_app
+
+mcp_http_app = create_mcp_asgi_app()
 
 async def log_hourly() -> None:
     while True:
@@ -26,96 +26,41 @@ async def log_hourly() -> None:
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    async with asyncio.TaskGroup() as tasks:
-        hourly_task = tasks.create_task(log_hourly())
-        try:
-            logger.info("Started successfully.")
-            yield
-        finally:
-            hourly_task.cancel()
+    async with mcp_http_app.run():
+        async with asyncio.TaskGroup() as tasks:
+            hourly_task = tasks.create_task(log_hourly())
+            try:
+                logger.info("Started successfully.")
+                yield
+            finally:
+                hourly_task.cancel()
 
 
 configure_logging()
 app = FastAPI(title="Agentic Mesh API", version="0.1.0", lifespan=lifespan)
 app.include_router(auth_router)
 app.include_router(agent_router)
+app.router.routes.append(Route("/mcp", mcp_http_app))
 
 
 @app.get("/event-search", dependencies=[Depends(require_login)])
 def search_events(
     query: Annotated[str, Query(min_length=1)], response: Response
 ) -> list[dict[str, str]]:
-    filename = os.getenv("LOG_FILE")
-    if not filename:
-        raise HTTPException(503, "Event log is unavailable")
-
-    now = datetime.now(UTC)
-    cutoff = now - timedelta(hours=24)
-    results = []
-    try:
-        with Path(filename).expanduser().open(encoding="utf-8", errors="replace") as log:
-            for line in log:
-                try:
-                    entry = json.loads(line)
-                    timestamp = datetime.fromisoformat(entry["timestamp"])
-                except (ValueError, KeyError, TypeError):
-                    continue
-                if timestamp.tzinfo is None or not cutoff <= timestamp <= now:
-                    continue
-                if query in json.dumps(entry, ensure_ascii=False):
-                    results.append({
-                        field: entry[field]
-                        for field in ("timestamp", "level", "message")
-                        if isinstance(entry.get(field), str)
-                    })
-    except (OSError, RuntimeError) as exc:
-        raise HTTPException(503, "Event log is unavailable") from exc
-
+    results = search_event_log(query)
     response.headers["Cache-Control"] = "no-store"
     return results
 
 
 @app.get("/.well-known/agent-card.json")
 def read_agent_card(request: Request) -> dict[str, object]:
-    return {
-        "name": app.title,
-        "description": "Authenticated gateway for question answering: revenue reports, and other lookups.",
-        "version": app.version,
-        "documentationUrl": str(request.url_for("swagger_ui_html")),
-        "supportedInterfaces": [
-            {
-                "url": str(request.url_for("send_animal_message")).removesuffix("/message:send"),
-                "protocolBinding": "HTTP+JSON",
-                "protocolVersion": "1.0",
-            },
-        ],
-        "securitySchemes": {"bearer": {"httpAuthSecurityScheme": {"scheme": "bearer"}}},
-        "securityRequirements": [{"schemes": {"bearer": {"scopes": []}}}],
-        "capabilities": {},
-        "defaultInputModes": ["text/plain"],
-        "defaultOutputModes": ["text/plain"],
-        "skills": [
-            {
-                "id": "animal.name",
-                "name": "Random animal name",
-                "description": "Return the name of a randomly selected animal. Send an empty input object.",
-                "tags": ["animals", "random"],
-            },
-            {
-                "id": "monthly.report",
-                "name": "Sample monthly revenue report",
-                "description": "Send the text monthly.report to receive a randomly generated total_revenue.",
-                "tags": ["revenue", "random"],
-                "outputModes": ["application/json"],
-            },
-        ],
-        "invoke": {
-            "url": str(request.url_for("invoke_service")),
-            "method": "POST",
-            "authentication": "bearer",
-            "bodyFields": ["service", "input"],
-        },
-    }
+    card = build_agent_card(base_url=str(request.base_url).rstrip("/"))
+    card["documentationUrl"] = str(request.url_for("swagger_ui_html"))
+    card["supportedInterfaces"][0]["url"] = str(request.url_for("send_animal_message")).removesuffix(
+        "/message:send"
+    )
+    card["invoke"]["url"] = str(request.url_for("invoke_service"))
+    return card
 
 
 @app.exception_handler(RequestValidationError)

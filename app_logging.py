@@ -2,9 +2,11 @@ import json
 import logging
 import os
 import sys
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from logging.handlers import WatchedFileHandler
 from pathlib import Path
+
+from fastapi import HTTPException
 
 logger = logging.getLogger("mywebsite_api")
 _standard_fields = logging.makeLogRecord({}).__dict__.keys() | {"message", "asctime"}
@@ -46,3 +48,33 @@ def configure_logging() -> None:
         previous.close()
     logger.addHandler(handler)
     logger.propagate = False
+
+
+def search_event_log(query: str) -> list[dict[str, str]]:
+    filename = os.getenv("LOG_FILE")
+    if not filename:
+        raise HTTPException(503, "Event log is unavailable")
+
+    now = datetime.now(UTC)
+    cutoff = now - timedelta(hours=24)
+    results: list[dict[str, str]] = []
+    try:
+        with Path(filename).expanduser().open(encoding="utf-8", errors="replace") as log:
+            for line in log:
+                try:
+                    entry = json.loads(line)
+                    timestamp = datetime.fromisoformat(entry["timestamp"])
+                except (ValueError, KeyError, TypeError):
+                    continue
+                if timestamp.tzinfo is None or not cutoff <= timestamp <= now:
+                    continue
+                if query in json.dumps(entry, ensure_ascii=False):
+                    results.append({
+                        field: entry[field]
+                        for field in ("timestamp", "level", "message")
+                        if isinstance(entry.get(field), str)
+                    })
+    except (OSError, RuntimeError) as exc:
+        raise HTTPException(503, "Event log is unavailable") from exc
+
+    return results
