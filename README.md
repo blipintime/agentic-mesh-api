@@ -244,3 +244,28 @@ After creating the app in cPanel, install dependencies in the cPanel virtual env
 pip install .
 ```
 
+
+## MCP server
+
+Install the MCP adapter and run the FastAPI application.
+
+```bash
+pip install -e '.[mcp]'
+uvicorn main:app
+```
+
+Configure a local MCP client to launch `agentic-mesh-mcp` from the project's
+virtual environment, or use that environment's Python with `-m mesh_mcp`.
+The adapter uses the official Python SDK and the MCP stdio transport.
+Set these variables in the client's subprocess configuration as needed.
+
+| Variable | Purpose |
+| --- | --- |
+| `AGENTIC_MESH_API_URL` | API base URL, defaults to `http://127.0.0.1:8000`. Remote URLs require HTTPS. |
+| `AGENTIC_MESH_ACCESS_TOKEN` | The `access_token` issued by `POST /api/fe_login`. Refresh it and restart the MCP subprocess when it expires. |
+
+The tools cover health, demo GET and POST, event search, A2A discovery and
+message sending, session checks, and mesh service invocation. The
+`invoke_service` tool accepts the same `service` and `input` as
+`POST /api/invoke`. Obtain the bearer token through the existing login
+flow before using protected tools.

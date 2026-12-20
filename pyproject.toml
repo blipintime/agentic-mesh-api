@@ -12,7 +12,14 @@ dependencies = [
     "uvicorn[standard]>=0.32.0",
 ]
 
+[project.scripts]
+agentic-mesh-mcp = "mesh_mcp:main"
+
 [project.optional-dependencies]
+mcp = [
+    "httpx>=0.27,<1",
+    "mcp>=2.4,<3",
+]
 neo4j = [
     "neo4j>=5.8,<7",
 ]
@@ -26,7 +33,7 @@ dev = [
 ]
 
 [tool.setuptools]
-py-modules = ["main", "agent_mesh", "agentops", "app_logging", "fe_auth", "guardrails", "llm_usage", "passenger_wsgi", "rag_retrieval"]
+py-modules = ["main", "agent_mesh", "agentops", "app_logging", "fe_auth", "guardrails", "llm_usage", "mesh_mcp", "passenger_wsgi", "rag_retrieval"]
 
 [tool.pytest.ini_options]
 pythonpath = ["."]
