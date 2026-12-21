@@ -5,15 +5,17 @@ A demo FastAPI application built with Python 3.13 demonstrating AI agents, remot
 ## Setup
 
 ```bash
-python3.13 -m venv .venv
+python3 -m venv .venv
 source .venv/bin/activate
 pip install -e ".[dev]"
 ```
 
+The `pip install` step installs Uvicorn along with the other application dependencies.
+
 ## Run the server
 
 ```bash
-uvicorn main:app --reload
+.venv/bin/python -m uvicorn main:app --reload
 ```
 
 Then visit:
@@ -253,13 +255,19 @@ Install the MCP adapter in your local virtual environment.
 .venv/bin/python -m pip install -e '.[mcp]'
 ```
 
-For local API development, run `uvicorn main:app` in the virtual environment.
+For local development, [start the FastAPI application](#run-the-server).
 For a deployed API, set `AGENTIC_MESH_API_URL` to its HTTPS base URL.
 
-Configure a local MCP client to launch `agentic-mesh-mcp` from the project's
-virtual environment, or use that environment's Python with `-m mesh_mcp`.
-The adapter uses the official Python SDK and the MCP stdio transport.
-Set these variables in the client's subprocess configuration as needed.
+To start the MCP server manually from the repository root, run:
+
+```bash
+.venv/bin/agentic-mesh-mcp
+```
+
+The server waits for MCP messages on standard input. Press Ctrl+C to stop it.
+For normal use, configure your MCP client to launch this command over stdio.
+Codex does this automatically after you register the server below. Set these
+variables in the environment of whichever process launches the adapter.
 
 | Variable | Purpose |
 | --- | --- |

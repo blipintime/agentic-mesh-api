@@ -21,7 +21,7 @@ from fe_auth import router as auth_router
 async def log_hourly() -> None:
     while True:
         await asyncio.sleep(60 * 60)
-        logger.debug("Hourly task ran.")
+        logger.info("Hourly task ran.")
 
 
 @asynccontextmanager

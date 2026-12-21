@@ -1,9 +1,12 @@
+import asyncio
+import logging
 import platform
 
 import httpx
 from fastapi.testclient import TestClient
 
 import fe_auth
+import main
 from main import app
 from passenger_wsgi import application
 
@@ -52,6 +55,51 @@ def test_passenger_wsgi_root() -> None:
         "message": "It works!",
         "python_version": platform.python_version(),
     }
+
+
+def test_log_hourly_logs_at_info(monkeypatch, caplog) -> None:
+    async def stop_after_one_iteration(delay: float) -> None:
+        assert delay == 60 * 60
+        if stop_after_one_iteration.calls:
+            raise asyncio.CancelledError
+        stop_after_one_iteration.calls += 1
+
+    stop_after_one_iteration.calls = 0
+    monkeypatch.setattr(main.asyncio, "sleep", stop_after_one_iteration)
+
+    async def run() -> None:
+        try:
+            await main.log_hourly()
+        except asyncio.CancelledError:
+            pass
+
+    with caplog.at_level(logging.INFO, logger=main.logger.name):
+        previous_propagate = main.logger.propagate
+        main.logger.propagate = True
+        try:
+            asyncio.run(run())
+        finally:
+            main.logger.propagate = previous_propagate
+
+    assert any(
+        record.levelno == logging.INFO and record.message == "Hourly task ran."
+        for record in caplog.records
+    )
+
+
+def test_passenger_wsgi_starts_hourly_task() -> None:
+    import passenger_wsgi
+
+    async def wait_for_callback() -> bool:
+        return (
+            passenger_wsgi.hourly_task is not None
+            and passenger_wsgi.hourly_task.get_loop() is application.loop
+            and not passenger_wsgi.hourly_task.done()
+        )
+
+    assert asyncio.run_coroutine_threadsafe(wait_for_callback(), application.loop).result(
+        timeout=2
+    )
 
 
 def test_frontend_login_and_invoke_guard(monkeypatch):
