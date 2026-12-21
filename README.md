@@ -247,12 +247,14 @@ pip install .
 
 ## MCP server
 
-Install the MCP adapter and run the FastAPI application.
+Install the MCP adapter in your local virtual environment.
 
 ```bash
-pip install -e '.[mcp]'
-uvicorn main:app
+.venv/bin/python -m pip install -e '.[mcp]'
 ```
+
+For local API development, run `uvicorn main:app` in the virtual environment.
+For a deployed API, set `AGENTIC_MESH_API_URL` to its HTTPS base URL.
 
 Configure a local MCP client to launch `agentic-mesh-mcp` from the project's
 virtual environment, or use that environment's Python with `-m mesh_mcp`.
@@ -269,3 +271,29 @@ message sending, session checks, and mesh service invocation. The
 `invoke_service` tool accepts the same `service` and `input` as
 `POST /api/invoke`. Obtain the bearer token through the existing login
 flow before using protected tools.
+
+### Register with Codex
+
+From the repository root, replace the example URL with your deployed API's
+HTTPS base URL and register the adapter.
+
+```bash
+codex mcp add agentic-mesh \
+  --env AGENTIC_MESH_API_URL=https://api.example.com \
+  -- "$PWD/.venv/bin/agentic-mesh-mcp"
+
+codex mcp list
+```
+
+Start a new Codex session and ask it to use the `agentic-mesh` health tool.
+Codex launches the adapter over stdio.
+
+To use protected tools, add the following line under the existing
+`[mcp_servers.agentic-mesh]` section in `~/.codex/config.toml`.
+
+```toml
+env_vars = ["AGENTIC_MESH_ACCESS_TOKEN"]
+```
+
+Launch Codex from an environment that provides a fresh
+`AGENTIC_MESH_ACCESS_TOKEN`. The configuration stores only the variable name.
