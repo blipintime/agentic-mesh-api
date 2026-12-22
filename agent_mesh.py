@@ -38,6 +38,14 @@ from guardrails import (
     ensure_safe_output,
 )
 from llm_usage import GEMINI_MODEL, log_adk_usage, log_langchain_usage, usage_request
+from model_escalation import (
+    SELF_CHECK_INSTRUCTION_SUFFIX,
+    get_escalation_model,
+    get_quality_threshold,
+    log_escalation_decision,
+    parse_self_check,
+    should_escalate,
+)
 
 router = APIRouter()
 logger = logging.getLogger("mywebsite_api.agent_mesh")
@@ -215,16 +223,74 @@ async def answer_question(request: TextQuery) -> TextAnswer:
                 prompt = f"Retrieved documents (JSON):\n{json.dumps(documents)}\n\nUser question:\n{request.query}"
         with Client(api_key=key, vertexai=False) as client:
             async with client.aio:
-                agent = Agent(
+                if os.getenv("MODEL_ESCALATION_ENABLED") != "true":
+                    agent = Agent(
+                        name="qa",
+                        model=Gemini(model=GEMINI_MODEL, client=client),
+                        after_model_callback=log_adk_usage,
+                        instruction=instruction,
+                        generate_content_config=types.GenerateContentConfig(
+                            safety_settings=DEFAULT_SAFETY_SETTINGS
+                        ),
+                    )
+                    return TextAnswer(answer=await run_agent(agent, prompt))
+
+                threshold = get_quality_threshold()
+                escalation_model = get_escalation_model()
+                escalation_instruction = instruction + SELF_CHECK_INSTRUCTION_SUFFIX
+                escalation_config = types.GenerateContentConfig(
+                    safety_settings=DEFAULT_SAFETY_SETTINGS,
+                    response_mime_type="application/json",
+                )
+                cheap_agent = Agent(
                     name="qa",
                     model=Gemini(model=GEMINI_MODEL, client=client),
                     after_model_callback=log_adk_usage,
-                    instruction=instruction,
-                    generate_content_config=types.GenerateContentConfig(
-                        safety_settings=DEFAULT_SAFETY_SETTINGS
-                    ),
+                    instruction=escalation_instruction,
+                    generate_content_config=escalation_config,
                 )
-                return TextAnswer(answer=await run_agent(agent, prompt))
+                cheap_raw = await run_agent(cheap_agent, prompt)
+                cheap_result = parse_self_check(cheap_raw)
+                escalate, initial_confidence, reason = should_escalate(cheap_result, threshold)
+                if not escalate and cheap_result is not None:
+                    log_escalation_decision(
+                        model_used=GEMINI_MODEL,
+                        escalated=False,
+                        initial_confidence=initial_confidence,
+                        final_confidence=initial_confidence,
+                        quality_threshold=threshold,
+                        reason=reason,
+                        requires_review=False,
+                    )
+                    return TextAnswer(answer=cheap_result.answer.strip())
+
+                expensive_agent = Agent(
+                    name="qa_escalated",
+                    model=Gemini(model=escalation_model, client=client),
+                    after_model_callback=partial(log_adk_usage, model=escalation_model),
+                    instruction=escalation_instruction,
+                    generate_content_config=escalation_config,
+                )
+                expensive_raw = await run_agent(expensive_agent, prompt)
+                expensive_result = parse_self_check(expensive_raw)
+                if expensive_result is not None:
+                    answer = expensive_result.answer.strip()
+                    final_confidence = expensive_result.confidence
+                    requires_review, _, _ = should_escalate(expensive_result, threshold)
+                else:
+                    answer = expensive_raw
+                    final_confidence = None
+                    requires_review = True
+                log_escalation_decision(
+                    model_used=escalation_model,
+                    escalated=True,
+                    initial_confidence=initial_confidence,
+                    final_confidence=final_confidence,
+                    quality_threshold=threshold,
+                    reason=reason,
+                    requires_review=requires_review,
+                )
+                return TextAnswer(answer=answer)
     except APIError as exc:
         logger.error(
             "Gemini API request failed",

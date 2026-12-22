@@ -8,6 +8,7 @@ from google.adk.models.llm_response import LlmResponse
 logger = logging.getLogger("mywebsite_api.llm_usage")
 
 GEMINI_MODEL = "gemini-3.5-flash-lite"
+GEMINI_ESCALATION_MODEL = "gemini-3.5-pro"
 # Standard paid USD per million tokens: uncached input, cached input, output.
 _token_rates = {GEMINI_MODEL: (0.30, 0.03, 2.50)}
 usage_request: ContextVar[tuple[str | None, str | None]] = ContextVar(
@@ -56,7 +57,12 @@ def log_llm_usage(
     )
 
 
-def log_adk_usage(callback_context: CallbackContext, llm_response: LlmResponse) -> None:
+def log_adk_usage(
+    callback_context: CallbackContext,
+    llm_response: LlmResponse,
+    *,
+    model: str = GEMINI_MODEL,
+) -> None:
     if llm_response.partial:
         return
     usage = llm_response.usage_metadata
@@ -67,7 +73,7 @@ def log_adk_usage(callback_context: CallbackContext, llm_response: LlmResponse) 
         output = (candidates or 0) + (reasoning or 0)
     log_llm_usage(
         "adk",
-        GEMINI_MODEL,
+        model,
         input_tokens=usage.prompt_token_count if usage else None,
         cached_input_tokens=usage.cached_content_token_count if usage else None,
         output_tokens=output,

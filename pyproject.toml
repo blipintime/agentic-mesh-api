@@ -33,7 +33,7 @@ dev = [
 ]
 
 [tool.setuptools]
-py-modules = ["main", "agent_mesh", "agentops", "app_logging", "fe_auth", "guardrails", "llm_usage", "mesh_mcp", "passenger_wsgi", "rag_retrieval"]
+py-modules = ["main", "agent_mesh", "agentops", "app_logging", "fe_auth", "guardrails", "llm_usage", "mesh_mcp", "model_escalation", "passenger_wsgi", "rag_retrieval"]
 
 [tool.pytest.ini_options]
 pythonpath = ["."]
