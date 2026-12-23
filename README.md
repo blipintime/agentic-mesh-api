@@ -106,6 +106,29 @@ A typical response is:
 {"service":"qa.answer","output":{"answer":"The sky usually appears blue on a clear day."}}
 ```
 
+### Stream answers with `qa.answer.streaming`
+
+`qa.answer.streaming` accepts the same `input.query` payload as `qa.answer`
+(and supports `RAG_ENABLED` / `RAG_TENANT_ID`), but always runs on Gemini 3.5
+Flash-Lite without model escalation. When called through `POST /api/invoke`,
+it responds with Server-Sent Events (`text/event-stream`):
+
+- `status` events reporting stages (`started`, optional `retrieving_documents`
+  and `documents_retrieved`, and `generating`)
+- `chunk` events containing incremental `text` pieces
+- `done` with `output.answer` on success, or `error` with `status_code` and
+  `message` if a failure occurs after streaming begins
+
+Set `QA_STREAMING_TIMEOUT_SECONDS` to override the default `120`-second stream
+timeout.
+
+```bash
+curl -N -sS http://127.0.0.1:8000/api/invoke \
+  -H "Authorization: Bearer ${ACCESS_TOKEN}" \
+  -H 'Content-Type: application/json' \
+  -d '{"service":"qa.answer.streaming","input":{"query":"What color is the sky?"}}'
+```
+
 ### Enable Qdrant retrieval for local QA
 
 Install the optional dependencies with `pip install -e ".[rag]"`. Set
