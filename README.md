@@ -328,3 +328,26 @@ env_vars = ["AGENTIC_MESH_ACCESS_TOKEN"]
 
 Launch Codex from an environment that provides a fresh
 `AGENTIC_MESH_ACCESS_TOKEN`. The configuration stores only the variable name.
+
+## Local Kafka (Docker)
+
+The repository includes a [Dockerfile](Dockerfile) based on the official
+`apache/kafka:latest` image configured as a single-node **KRaft**
+broker+controller (no ZooKeeper required).
+
+It includes:
+- KRaft combined mode (`broker,controller`) with single-node replication factors set to `1`.
+- Client listener on port `9092` and controller listener on port `9093`.
+- Fast local consumer group startup (`KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS=0`) and automatic topic creation (`KAFKA_AUTO_CREATE_TOPICS_ENABLE=true`).
+- Built-in `HEALTHCHECK` against `localhost:9092`.
+
+### Build and run
+
+```bash
+docker build -t kafka-local .
+docker run -d --name kafka -p 9092:9092 kafka-local
+```
+
+Override `KAFKA_ADVERTISED_LISTENERS` at runtime if other containers or remote
+hosts need to connect (for example,
+`-e KAFKA_ADVERTISED_LISTENERS=PLAINTEXT://kafka:9092`).
