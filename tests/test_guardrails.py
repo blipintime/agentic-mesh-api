@@ -1,6 +1,6 @@
 import pytest
 
-from guardrails import (
+from agentic_mesh_api.guardrails import (
     SafetyCategory,
     UnsafeOutputError,
     check_output_safety,

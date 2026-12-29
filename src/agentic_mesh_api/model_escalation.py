@@ -6,7 +6,7 @@ import re
 
 from pydantic import BaseModel, Field, ValidationError
 
-from llm_usage import GEMINI_ESCALATION_MODEL, usage_request
+from agentic_mesh_api.llm_usage import GEMINI_ESCALATION_MODEL, usage_request
 
 logger = logging.getLogger("mywebsite_api.model_escalation")
 

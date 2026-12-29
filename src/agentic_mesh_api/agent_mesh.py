@@ -31,16 +31,16 @@ from pydantic import (
     ValidationError,
 )
 
-from agentops import TimeQuery, lookup_time
-from fe_auth import require_login
-from guardrails import (
+from agentic_mesh_api.agentops import TimeQuery, lookup_time
+from agentic_mesh_api.fe_auth import require_login
+from agentic_mesh_api.guardrails import (
     BLOCKED_FINISH_REASONS,
     DEFAULT_SAFETY_SETTINGS,
     UnsafeOutputError,
     ensure_safe_output,
 )
-from llm_usage import GEMINI_MODEL, log_adk_usage, log_langchain_usage, usage_request
-from model_escalation import (
+from agentic_mesh_api.llm_usage import GEMINI_MODEL, log_adk_usage, log_langchain_usage, usage_request
+from agentic_mesh_api.model_escalation import (
     SELF_CHECK_INSTRUCTION_SUFFIX,
     get_escalation_model,
     get_quality_threshold,
@@ -224,7 +224,7 @@ async def run_agent(agent: Agent | RemoteA2aAgent, query: str) -> str:
 
 
 def retrieve_qa_documents(question: str, tenant_id: str) -> list[dict[str, str]]:
-    from rag_retrieval import retrieve_documents
+    from agentic_mesh_api.rag_retrieval import retrieve_documents
 
     return retrieve_documents(question, tenant_id)
 

@@ -13,10 +13,10 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
-from agent_mesh import router as agent_router
-from app_logging import configure_logging, logger
-from fe_auth import login, require_login
-from fe_auth import router as auth_router
+from agentic_mesh_api.agent_mesh import router as agent_router
+from agentic_mesh_api.app_logging import configure_logging, logger
+from agentic_mesh_api.fe_auth import login, require_login
+from agentic_mesh_api.fe_auth import router as auth_router
 
 async def log_hourly() -> None:
     while True:

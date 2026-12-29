@@ -5,8 +5,8 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
-import agentops
-from main import app
+from agentic_mesh_api import agentops
+from agentic_mesh_api.main import app
 
 OUTPUT = {
     "timezone": "Asia/Tokyo",

@@ -10,8 +10,8 @@ from mcp.server import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from pydantic import Field
 
-from agent_mesh import AnimalMessage, ServiceName
-from main import DemoItem
+from agentic_mesh_api.agent_mesh import AnimalMessage, ServiceName
+from agentic_mesh_api.main import DemoItem
 
 
 def create_server(api: httpx.AsyncClient, access_token: str | None) -> MCPServer:

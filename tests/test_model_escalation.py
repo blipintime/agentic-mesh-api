@@ -7,9 +7,9 @@ from google.adk.models.google_llm import Gemini
 from google.adk.models.llm_response import LlmResponse
 from google.genai import types
 
-from app_logging import JsonFormatter
-from main import app
-from model_escalation import (
+from agentic_mesh_api.app_logging import JsonFormatter
+from agentic_mesh_api.main import app
+from agentic_mesh_api.model_escalation import (
     DEFAULT_QUALITY_THRESHOLD,
     SelfCheckResult,
     get_escalation_model,

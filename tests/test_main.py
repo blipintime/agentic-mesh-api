@@ -5,9 +5,8 @@ import platform
 import httpx
 from fastapi.testclient import TestClient
 
-import fe_auth
-import main
-from main import app
+from agentic_mesh_api import fe_auth, main
+from agentic_mesh_api.main import app
 from passenger_wsgi import application
 
 client = TestClient(app)

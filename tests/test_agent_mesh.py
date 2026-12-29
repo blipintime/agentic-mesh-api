@@ -15,9 +15,9 @@ from google.adk.models.google_llm import Gemini
 from google.adk.models.llm_response import LlmResponse
 from google.genai import types
 
-import agent_mesh
-from app_logging import JsonFormatter
-from main import app
+from agentic_mesh_api import agent_mesh
+from agentic_mesh_api.app_logging import JsonFormatter
+from agentic_mesh_api.main import app
 from passenger_wsgi import application
 
 @pytest.fixture(autouse=True)
@@ -58,7 +58,7 @@ def usage_events(caplog):
 
 def test_qa_through_passenger(monkeypatch, usage_events):
     monkeypatch.delenv("RAG_ENABLED", raising=False)
-    monkeypatch.setitem(sys.modules, "rag_retrieval", None)
+    monkeypatch.setitem(sys.modules, "agentic_mesh_api.rag_retrieval", None)
     monkeypatch.setenv("GEMINI_API_KEY", "test-key")
     monkeypatch.delenv("AGENT_MESH_CARDS", raising=False)
 
@@ -146,8 +146,8 @@ def test_qa_rag(monkeypatch, client, scenario, status):
         def close(self):
             calls.append("close")
 
-    monkeypatch.setitem(sys.modules, "rag_retrieval", None)
-    monkeypatch.delitem(sys.modules, "rag_retrieval")
+    monkeypatch.setitem(sys.modules, "agentic_mesh_api.rag_retrieval", None)
+    monkeypatch.delitem(sys.modules, "agentic_mesh_api.rag_retrieval")
     monkeypatch.setitem(
         sys.modules,
         "qdrant_client",

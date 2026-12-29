@@ -10,7 +10,7 @@ import json
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from model_escalation import (
+from agentic_mesh_api.model_escalation import (
     DEFAULT_QUALITY_THRESHOLD,
     parse_self_check,
     should_escalate,

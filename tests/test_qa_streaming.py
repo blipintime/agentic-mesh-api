@@ -11,8 +11,8 @@ from google.adk.models.llm_response import LlmResponse
 from google.genai import types
 from google.genai.errors import APIError
 
-from app_logging import JsonFormatter
-from main import app
+from agentic_mesh_api.app_logging import JsonFormatter
+from agentic_mesh_api.main import app
 
 
 @pytest.fixture(autouse=True)

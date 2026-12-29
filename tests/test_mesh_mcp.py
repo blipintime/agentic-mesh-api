@@ -3,13 +3,13 @@ import asyncio
 import httpx
 import pytest
 
-from main import app
+from agentic_mesh_api.main import app
 
 pytest.importorskip("mcp")
 
 from mcp import Client
 
-from mesh_mcp import create_server
+from agentic_mesh_api.mesh_mcp import create_server
 
 
 def test_mcp_tools_preserve_api_authentication_and_validation(monkeypatch):

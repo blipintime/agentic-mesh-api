@@ -15,7 +15,7 @@ The `pip install` step installs Uvicorn along with the other application depende
 ## Run the server
 
 ```bash
-.venv/bin/python -m uvicorn main:app --reload
+.venv/bin/python -m uvicorn agentic_mesh_api.main:app --app-dir src --reload
 ```
 
 Then visit:

@@ -13,7 +13,7 @@ import os
 from langchain_google_genai import ChatGoogleGenerativeAI
 from pydantic import BaseModel, Field
 
-from llm_usage import GEMINI_MODEL
+from agentic_mesh_api.llm_usage import GEMINI_MODEL
 
 QUESTION = "When can a customer return an unused item, and who pays return shipping?"
 REFERENCE = (

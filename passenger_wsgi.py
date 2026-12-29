@@ -5,14 +5,14 @@ from pathlib import Path
 
 from a2wsgi import ASGIMiddleware
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.path.insert(0, str(Path(__file__).resolve().parent / "src"))
 
 # Configure Passenger's file logging before main initializes the logger.
 if not os.getenv("LOG_FILE"):
     os.environ["LOG_FILE"] = str(Path.home() / "logs" / "mywebsite-api.jsonl")
 
-from app_logging import logger
-from main import app, log_hourly
+from agentic_mesh_api.app_logging import logger
+from agentic_mesh_api.main import app, log_hourly
 
 hourly_task: asyncio.Task[None] | None = None
 
