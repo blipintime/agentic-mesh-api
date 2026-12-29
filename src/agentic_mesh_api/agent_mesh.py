@@ -39,6 +39,7 @@ from agentic_mesh_api.guardrails import (
     UnsafeOutputError,
     ensure_safe_output,
 )
+from agentic_mesh_api.tools.sky_tools import get_sky_conditions
 from agentic_mesh_api.llm_usage import GEMINI_MODEL, log_adk_usage, log_langchain_usage, usage_request
 from agentic_mesh_api.model_escalation import (
     SELF_CHECK_INSTRUCTION_SUFFIX,
@@ -468,7 +469,11 @@ async def answer_question(request: TextQuery) -> TextAnswer:
                         name="qa",
                         model=Gemini(model=GEMINI_MODEL, client=client),
                         after_model_callback=log_adk_usage,
-                        instruction=instruction,
+                        instruction=(
+                            f"{instruction} "
+                            "Use the get_sky_conditions tool when asked about the color or current condition of the sky."
+                        ),
+                        tools=[get_sky_conditions],
                         generate_content_config=types.GenerateContentConfig(
                             safety_settings=DEFAULT_SAFETY_SETTINGS
                         ),
