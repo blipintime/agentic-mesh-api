@@ -329,19 +329,66 @@ env_vars = ["AGENTIC_MESH_ACCESS_TOKEN"]
 Launch Codex from an environment that provides a fresh
 `AGENTIC_MESH_ACCESS_TOKEN`. The configuration stores only the variable name.
 
-## Local Kafka (Docker)
+## Local Kafka and PostgreSQL (Docker)
 
-The repository includes a [Dockerfile](Dockerfile) based on the official
-`apache/kafka:latest` image configured as a single-node **KRaft**
-broker+controller (no ZooKeeper required).
+Use [docker-compose.yml](docker-compose.yml) to run both local services
+together:
 
-It includes:
-- KRaft combined mode (`broker,controller`) with single-node replication factors set to `1`.
-- Client listener on port `9092` and controller listener on port `9093`.
-- Fast local consumer group startup (`KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS=0`) and automatic topic creation (`KAFKA_AUTO_CREATE_TOPICS_ENABLE=true`).
-- Built-in `HEALTHCHECK` against `localhost:9092`.
+- **Kafka** — Built from [Dockerfile](Dockerfile) (`apache/kafka:latest`) as a
+  single-node **KRaft** broker+controller (no ZooKeeper required) on port
+  `9092` (controller on `9093`), with replication factors set to `1`,
+  `KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS=0`,
+  `KAFKA_AUTO_CREATE_TOPICS_ENABLE=true`, and a built-in `HEALTHCHECK`.
+- **PostgreSQL with pgvector** — Uses `pgvector/pgvector:pg17` on port `5432`
+  with persistent storage in the `postgres_data` volume. On first startup,
+  [docker/postgres/init.sql](docker/postgres/init.sql) enables the `vector`
+  extension automatically.
 
-### Build and run
+Default PostgreSQL credentials (override with environment variables):
+
+| Variable | Default |
+| --- | --- |
+| `POSTGRES_USER` | `app` |
+| `POSTGRES_PASSWORD` | `app` |
+| `POSTGRES_DB` | `agentic_mesh` |
+
+### Start with Docker Compose
+
+```bash
+docker compose up -d --build
+```
+
+`docker-compose.yml` builds the `kafka` service from [Dockerfile](Dockerfile),
+so keep `Dockerfile` in the repository root.
+
+Check status, view logs, or stop the services:
+
+```bash
+docker compose ps
+docker compose logs -f
+docker compose down
+```
+
+### Verify PostgreSQL and `pgvector`
+
+```bash
+docker compose exec postgres psql -U app -d agentic_mesh -c '\dx vector'
+```
+
+Connect from the host at `postgresql://app:app@localhost:5432/agentic_mesh`
+(adjust if you overrode `POSTGRES_USER`, `POSTGRES_PASSWORD`, or
+`POSTGRES_DB`).
+
+### Verify Kafka
+
+```bash
+docker compose exec kafka /opt/kafka/bin/kafka-topics.sh \
+  --bootstrap-server localhost:9092 --list
+```
+
+Connect from the host at `localhost:9092`.
+
+### Run Kafka standalone
 
 ```bash
 docker build -t kafka-local .
