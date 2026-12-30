@@ -12,6 +12,11 @@ pip install -e ".[dev]"
 
 The `pip install` step installs Uvicorn along with the other application dependencies.
 
+## OpenAI
+
+Because of the openai/ provider prefix, LiteLLM looks up os.environ["OPENAI_API_KEY"] when sending requests to OpenAI. (You can also pass it explicitly with LiteLlm(model="openai/gpt-6-luna", api_key=...) if you prefer.)
+
+
 ## Run the server
 
 ```bash

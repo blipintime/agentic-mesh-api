@@ -18,6 +18,7 @@ from google.adk.agents import Agent
 from google.adk.agents.remote_a2a_agent import RemoteA2aAgent
 from google.adk.agents.run_config import RunConfig, StreamingMode
 from google.adk.models.google_llm import Gemini
+from google.adk.models.lite_llm import LiteLlm
 from google.adk.runners import InMemoryRunner
 from google.genai import Client, types
 from google.genai.errors import APIError
@@ -467,8 +468,8 @@ async def answer_question(request: TextQuery) -> TextAnswer:
                 if os.getenv("MODEL_ESCALATION_ENABLED") != "true":
                     agent = Agent(
                         name="qa",
-                        model=Gemini(model=GEMINI_MODEL, client=client),
-                        after_model_callback=log_adk_usage,
+                        model=LiteLlm(model="openai/gpt-6-luna"),
+                        after_model_callback=partial(log_adk_usage, model="openai/gpt-6-luna"),
                         instruction=(
                             f"{instruction} "
                             "Use the get_sky_conditions tool when asked about the color or current condition of the sky."
