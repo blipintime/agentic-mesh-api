@@ -388,6 +388,8 @@ docker compose exec kafka /opt/kafka/bin/kafka-topics.sh \
 
 Connect from the host at `localhost:9092`.
 
+Install the Python Kafka client with `.venv/bin/python -m pip install -e '.[kafka]'`.
+
 ### Run Kafka standalone
 
 ```bash
@@ -398,3 +400,27 @@ docker run -d --name kafka -p 9092:9092 kafka-local
 Override `KAFKA_ADVERTISED_LISTENERS` at runtime if other containers or remote
 hosts need to connect (for example,
 `-e KAFKA_ADVERTISED_LISTENERS=PLAINTEXT://kafka:9092`).
+
+### Produce messages
+
+```bash
+docker compose exec kafka /opt/kafka/bin/kafka-console-producer.sh \
+  --bootstrap-server localhost:9092 --topic my-topic
+```
+
+```bash
+python -m agentic_mesh_api.kafka.producer \
+  my-topic '{"event":"2nd event", "some stuff": 2}'
+```
+
+### Consume messages
+
+```bash
+docker compose exec kafka /opt/kafka/bin/kafka-console-consumer.sh \
+  --bootstrap-server localhost:9092 --topic my-topic --from-beginning
+```
+
+```bash
+python -m agentic_mesh_api.kafka.consumer \
+  my-topic --group-id local-debug --from-beginning
+```

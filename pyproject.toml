@@ -16,6 +16,9 @@ dependencies = [
 agentic-mesh-mcp = "agentic_mesh_api.mesh_mcp:main"
 
 [project.optional-dependencies]
+kafka = [
+    "confluent-kafka>=2.16.2,<3",
+]
 mcp = [
     "httpx>=0.27,<1",
     "mcp>=2.4,<3",
