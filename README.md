@@ -429,3 +429,51 @@ docker compose exec kafka /opt/kafka/bin/kafka-console-consumer.sh \
 python -m agentic_mesh_api.kafka.consumer \
   my-topic --group-id local-debug --from-beginning
 ```
+
+## Hosting on cPanel / Passenger
+
+1. Activate cPanel's virtualenv
+
+```bash
+  source /home/pragppcs/virtualenv/mypythonapp/3.13/bin/activate
+```
+
+(You can confirm the exact path at the top of the cPanel Python App page, usually right above "Python
+version".)
+
+2. Install litellm (or reinstall your project) into that virtualenv
+
+```bash
+  pip install litellm
+```
+
+(Or, after pulling the updated pyproject.toml:)
+
+```bash
+  pip install -e /home/pragppcs/mypythonapp/mywebsite-api
+```
+
+3. Verify LiteLlm imports in cPanel's virtualenv
+
+```bash
+  python -c "from google.adk.models.lite_llm import LiteLlm; print(LiteLlm)"
+```
+
+You should see: `<class 'google.adk.models.lite_llm.LiteLlm'>`
+
+4. Restart the app
+
+Either click Restart at the top of that cPanel page, or run:
+
+```bash
+  touch /home/pragppcs/mypythonapp/tmp/restart.txt
+```
+
+5. Set OPENAI_API_KEY (if you haven't already)
+
+Under Environment variables at the bottom of that cPanel page, click + ADD VARIABLE, set:
+
+• Name: OPENAI_API_KEY
+• Value: your OpenAI API key
+
+Then click SAVE and Restart.
