@@ -430,6 +430,43 @@ python -m agentic_mesh_api.kafka.consumer \
   my-topic --group-id local-debug --from-beginning
 ```
 
+## PostgreSQL + `pgvector` AR RAG
+
+The `agentic_mesh_api.rag` package provides hybrid retrieval (exact `INV-*` / `SHI-*`
+identifier lookups plus `pgvector` cosine similarity search across customer, shipment,
+and invoice notes) for Accounts Receivable collections.
+
+### Install optional dependencies
+
+```bash
+.venv/bin/python -m pip install -e '.[rag]'
+```
+
+### Environment variables
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `RAG_ENABLED` | unset | Set to `true` to enable RAG context retrieval in `qa.answer` and `qa.answer.streaming`. |
+| `POSTGRES_URL` / `DATABASE_URL` | unset | Optional full PostgreSQL DSN override. |
+| `POSTGRES_HOST` | `localhost` | PostgreSQL hostname (setting this activates PostgreSQL AR RAG when `RAG_ENABLED=true`). |
+| `POSTGRES_PORT` | `5432` | PostgreSQL port. |
+| `POSTGRES_DB` | `agentic_mesh` | Database name. |
+| `POSTGRES_USER` | `app` | Database user. |
+| `POSTGRES_PASSWORD` | `app` | Database password. |
+
+### Initialize and seed the database (idempotent)
+
+```bash
+python -m agentic_mesh_api.rag.seed
+```
+
+Run it twice to verify idempotency — row counts remain unchanged.
+
+### Sample queries
+
+- *"I was assigned to invoice number INV-AMAZON-8751. What would be the best course of action to take to collect this invoice?"*
+- *"Customer does not want to pay the invoice for shipment SHI-561. What should I do?"*
+
 ## Hosting on cPanel / Passenger
 
 1. Activate cPanel's virtualenv

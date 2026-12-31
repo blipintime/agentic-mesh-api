@@ -24,8 +24,26 @@ async def log_hourly() -> None:
         logger.info("Hourly task ran.")
 
 
+def _initialize_rag_db_if_configured() -> dict[str, int] | None:
+    if os.getenv("RAG_ENABLED") != "true":
+        return None
+    postgres_configured = any(
+        (os.getenv(name) or "").strip()
+        for name in ("DATABASE_URL", "POSTGRES_URL", "POSTGRES_HOST")
+    )
+    if not postgres_configured:
+        return None
+
+    from agentic_mesh_api.rag.seed import seed_db
+
+    return seed_db()
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    counts = await asyncio.to_thread(_initialize_rag_db_if_configured)
+    if counts is not None:
+        logger.info("AR RAG database ready", extra=counts)
     async with asyncio.TaskGroup() as tasks:
         hourly_task = tasks.create_task(log_hourly())
         try:
