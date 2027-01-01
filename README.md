@@ -453,6 +453,8 @@ and invoice notes) for Accounts Receivable collections.
 | `POSTGRES_DB` | `agentic_mesh` | Database name. |
 | `POSTGRES_USER` | `app` | Database user. |
 | `POSTGRES_PASSWORD` | `app` | Database password. |
+| `RAG_EMBEDDING_MODEL` | auto (`openai/text-embedding-3-small` or `gemini/gemini-embedding-001`) | Optional LiteLLM embedding model override (uses `OPENAI_API_KEY` or `GEMINI_API_KEY` / `GOOGLE_API_KEY`). |
+| `RAG_EMBEDDING_DIM` | `384` | Embedding vector dimension (must match the `vector(N)` schema). |
 
 ### Initialize and seed the database (idempotent)
 

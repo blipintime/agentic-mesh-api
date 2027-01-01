@@ -16,7 +16,7 @@ from google.genai import types
 
 from agentic_mesh_api import agent_mesh
 from agentic_mesh_api.main import app
-from agentic_mesh_api.rag import db, retriever, seed
+from agentic_mesh_api.rag import db, embeddings, retriever, seed
 
 
 class FakeCursor:
@@ -423,6 +423,45 @@ def test_retrieve_ar_context_hybrid_merge_and_dedupe():
         "action",
         "delivery",
     ]
+
+
+def test_embed_texts_via_litellm(monkeypatch):
+    monkeypatch.delenv("RAG_EMBEDDING_MODEL", raising=False)
+    monkeypatch.setenv("OPENAI_API_KEY", "test-key")
+
+    captured: dict[str, Any] = {}
+
+    def fake_embedding(*, model, input, dimensions):
+        captured["model"] = model
+        captured["input"] = input
+        captured["dimensions"] = dimensions
+        return {
+            "data": [
+                {"index": 1, "embedding": [0.0, 4.0]},
+                {"index": 0, "embedding": [3.0, 4.0]},
+            ]
+        }
+
+    fake_litellm = type("FakeLiteLLM", (), {"embedding": staticmethod(fake_embedding)})
+    monkeypatch.setitem(sys.modules, "litellm", fake_litellm)
+
+    vectors = embeddings.embed_texts(["first", "second"])
+    assert captured["model"] == "openai/text-embedding-3-small"
+    assert captured["input"] == ["first", "second"]
+    assert captured["dimensions"] == embeddings.EMBEDDING_DIM
+    assert vectors[0] == pytest.approx([0.6, 0.8])
+    assert vectors[1] == pytest.approx([0.0, 1.0])
+    assert embeddings.embed_texts([]) == []
+
+
+def test_embed_texts_requires_model_or_key(monkeypatch):
+    monkeypatch.delenv("RAG_EMBEDDING_MODEL", raising=False)
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+    monkeypatch.delenv("GOOGLE_API_KEY", raising=False)
+    monkeypatch.setitem(sys.modules, "litellm", type("FakeLiteLLM", (), {"embedding": staticmethod(lambda **kw: {})}))
+    with pytest.raises(ValueError, match="RAG_EMBEDDING_MODEL"):
+        embeddings.embed_text("hello")
 
 
 def test_retrieve_ar_context_empty_query():

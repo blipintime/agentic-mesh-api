@@ -1,38 +1,61 @@
-"""Shared local embedding helper for PostgreSQL + pgvector RAG."""
+"""Remote embedding helper powered by LiteLLM (no local PyTorch/CUDA required)."""
 
 from __future__ import annotations
 
-from threading import Lock
-from typing import Sequence
+import math
+import os
+from collections.abc import Sequence
 
-EMBEDDING_MODEL_NAME = "sentence-transformers/all-MiniLM-L6-v2"
-EMBEDDING_DIM = 384
+DEFAULT_OPENAI_EMBEDDING_MODEL = "openai/text-embedding-3-small"
+DEFAULT_GEMINI_EMBEDDING_MODEL = "gemini/gemini-embedding-001"
+EMBEDDING_DIM = int(os.getenv("RAG_EMBEDDING_DIM", "384"))
+EMBEDDING_MODEL_NAME = (
+    os.getenv("RAG_EMBEDDING_MODEL", "").strip()
+    or (
+        DEFAULT_OPENAI_EMBEDDING_MODEL
+        if os.getenv("OPENAI_API_KEY")
+        else DEFAULT_GEMINI_EMBEDDING_MODEL
+    )
+)
 
-_model_lock = Lock()
-_embedding_model: object | None = None
+
+def _resolve_model_name() -> str:
+    configured = os.getenv("RAG_EMBEDDING_MODEL", "").strip()
+    if configured:
+        return configured
+    if os.getenv("OPENAI_API_KEY"):
+        return DEFAULT_OPENAI_EMBEDDING_MODEL
+    if os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY"):
+        return DEFAULT_GEMINI_EMBEDDING_MODEL
+    raise ValueError(
+        "Set RAG_EMBEDDING_MODEL or provide OPENAI_API_KEY / GEMINI_API_KEY for embeddings"
+    )
 
 
-def _get_model() -> object:
-    global _embedding_model
-    if _embedding_model is None:
-        with _model_lock:
-            if _embedding_model is None:
-                from sentence_transformers import SentenceTransformer
-
-                _embedding_model = SentenceTransformer(EMBEDDING_MODEL_NAME)
-    return _embedding_model
+def _normalize(vector: Sequence[float]) -> list[float]:
+    norm = math.sqrt(sum(x * x for x in vector))
+    if norm == 0.0:
+        return [float(x) for x in vector]
+    return [float(x) / norm for x in vector]
 
 
 def embed_text(text: str) -> list[float]:
-    """Embed a single string into a normalized float vector."""
-    model = _get_model()
-    return model.encode(text, normalize_embeddings=True).tolist()
+    """Embed a single string into a normalized float vector via LiteLLM."""
+    return embed_texts([text])[0]
 
 
 def embed_texts(texts: Sequence[str]) -> list[list[float]]:
-    """Embed a sequence of strings into normalized float vectors."""
+    """Embed a sequence of strings into normalized float vectors via LiteLLM."""
     if not texts:
         return []
-    model = _get_model()
-    vectors = model.encode(list(texts), normalize_embeddings=True)
-    return [vec.tolist() for vec in vectors]
+
+    import litellm
+
+    model = _resolve_model_name()
+    response = litellm.embedding(
+        model=model,
+        input=list(texts),
+        dimensions=EMBEDDING_DIM,
+    )
+    items = sorted(response["data"], key=lambda item: item.get("index", 0))
+    return [_normalize(item["embedding"]) for item in items]
